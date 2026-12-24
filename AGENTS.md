@@ -6,7 +6,10 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
 - GCP: Dataproc `2.2-debian12` (Spark 3.5, Python 3.11), GCS, Cloud Run, Firestore. Region `europe-west1`.
 - App: FastAPI + Jinja2 + vanilla JS + Chart.js in `app/` (factory: `app.main:create_app`).
 - Spark jobs: `spark_jobs/` (zipped to `gs://$BUCKET/code/spark_jobs.zip`, entry `code/main.py`).
-- Backends: `BACKEND=gcp` (GCS/Dataproc/Firestore) or `BACKEND=local` (filesystem/local Spark subprocess/JSON store).
+- Backends (env, see `.env.example`, `app/config.py`): `BACKEND=gcp|oss|local` preset, overridable per component with
+  `STORAGE_BACKEND=gcs|s3|local`, `RUNNER_BACKEND=dataproc|spark_submit|local`, `STORE_BACKEND=firestore|sql|json`.
+- Open-source stack: `docker-compose.yml` + `Dockerfile.oss` (SeaweedFS S3 :8333, PostgreSQL, Spark standalone master :8080
+  + scalable workers, app :8000). MinIO Docker images are no longer published, so SeaweedFS is used; any S3 endpoint works.
 
 ## Local environment
 - Python 3.11 venv in `.venv` (`make setup`); system Python 3.7 is too old.
@@ -14,10 +17,12 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
 - Config via env vars / `.env` (see `.env.example`); never commit `.env` or keys.
 
 ## Commands
-- Tests: `make test` (all 128, ~3-4 min) or `make test-fast` (skip slow full-stack tests)
+- Tests: `make test` (~150 tests, ~3-4 min; Postgres test runs only with TEST_POSTGRES_URL) or `make test-fast` (skip slow full-stack tests)
 - Lint/format: `make lint`, `make format` (ruff, line length 120)
 - Run app locally: `make run-local` → http://localhost:8000
 - Cloud: `make gcp-setup cluster upload-code upload-data smoke deploy`; benchmark: `make bench-data benchmark analyze`
+- OSS stack: `make oss-up`, `make oss-scale OSS_WORKERS=4`, `make benchmark-oss`, `make oss-down` (ARGS=-v wipes data)
+- Docker Desktop here has 8 GB: keep 8 workers x executor memory small (benchmark default 512m).
 - Local benchmark pipeline check: `make benchmark-local` then `make analyze RUN=benchmark/results/raw/local`
 
 ## Conventions

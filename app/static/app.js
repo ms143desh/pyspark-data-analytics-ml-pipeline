@@ -307,7 +307,7 @@ const pages = {
       const { job, summary } = await api(`/api/jobs/${jobId}`);
       $("#job-status").innerHTML = badge(job.status);
       $("#job-dataset").innerHTML = `Dataset <strong>${esc(job.dataset_name)}</strong> · tasks: ${esc(job.tasks.join(", "))}
-        · ${esc(job.backend === "gcp" ? `Dataproc job ${job.external_id || ""} on ${job.cluster || ""}` : "local Spark")}`;
+        · ${esc({ dataproc: `Dataproc job ${job.external_id || ""} on ${job.cluster || ""}`, spark_submit: `spark-submit to ${job.cluster || ""}` }[job.runner || (job.backend === "gcp" ? "dataproc" : "local")] || "local Spark")}`;
       $("#job-timeline").innerHTML = [
         ["Submitted", fmtDate(job.submitted_at)], ["Started", fmtDate(job.started_at)],
         ["Finished", fmtDate(job.finished_at)], ["Duration", fmtDuration(job.duration_s)],

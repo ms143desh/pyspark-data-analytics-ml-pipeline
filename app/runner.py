@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -128,6 +129,11 @@ class LocalRunner:
         self.procs: dict[str, subprocess.Popen] = {}
         self.lock = threading.Lock()
 
+    cluster_label = "local"
+
+    def build_command(self, job_id: str, args: list[str]) -> list[str]:
+        return [sys.executable, "-m", "spark_jobs.main", *args]
+
     def _set(self, job_id: str, **fields):
         with self.lock:
             self.states.setdefault(job_id, {}).update(fields)
@@ -137,10 +143,13 @@ class LocalRunner:
             return
         log_path = self.log_dir / f"{job_id}.log"
         self._set(job_id, external_state="RUNNING", started_at=now_iso())
-        env = {**os.environ, "PYSPARK_PYTHON": sys.executable}
+        env = {**os.environ, "PYSPARK_PYTHON": os.environ.get("PYSPARK_PYTHON", sys.executable)}
+        cmd = self.build_command(job_id, args)
         with log_path.open("w") as log:
+            log.write("$ " + " ".join(cmd) + "\n")
+            log.flush()
             proc = subprocess.Popen(
-                [sys.executable, "-m", "spark_jobs.main", *args],
+                cmd,
                 cwd=self.repo_root,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -167,7 +176,7 @@ class LocalRunner:
             "external_id": job_id,
             "external_state": "PENDING",
             "status": "queued",
-            "cluster": "local",
+            "cluster": self.cluster_label,
             "driver_output_uri": str(self.log_dir / f"{job_id}.log"),
         }
 
@@ -190,3 +199,55 @@ class LocalRunner:
         proc = self.procs.get(job_id)
         if proc:
             proc.terminate()
+
+
+def build_code_zip(repo_root: str | Path, target: str | Path) -> Path:
+    """Zip the spark_jobs package (shipped to executors with --py-files)."""
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    src = Path(repo_root) / "spark_jobs"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(src.rglob("*.py")):
+            zf.write(f, f.relative_to(src.parent))
+    return target
+
+
+class SparkSubmitRunner(LocalRunner):
+    """Submits the pipeline with `spark-submit` (client mode) to any Spark master:
+    a Spark standalone cluster (spark://host:7077), local[*], YARN or Kubernetes."""
+
+    def __init__(
+        self,
+        repo_root: str | Path,
+        log_dir: str | Path,
+        master_url: str,
+        conf: dict | None = None,
+        spark_submit: str = "spark-submit",
+        max_concurrent: int = 2,
+    ):
+        super().__init__(repo_root, log_dir, max_concurrent)
+        self.master_url = master_url
+        self.conf = dict(conf or {})
+        self.spark_submit = spark_submit
+        self.cluster_label = master_url
+        work = Path(log_dir).parent / "dist"
+        self.code_zip = build_code_zip(repo_root, work / "spark_jobs.zip")
+        # conf (incl. S3 credentials) goes into a private properties file, never onto the command line / logs
+        self.properties_file = work / "sparkpulse-spark.conf"
+        self.properties_file.write_text("".join(f"{k} {v}\n" for k, v in self.conf.items()))
+        self.properties_file.chmod(0o600)
+
+    def build_command(self, job_id: str, args: list[str]) -> list[str]:
+        return [
+            self.spark_submit,
+            "--master",
+            self.master_url,
+            "--name",
+            f"sparkpulse-{job_id}",
+            "--properties-file",
+            str(self.properties_file),
+            "--py-files",
+            str(self.code_zip),
+            str(Path(self.repo_root) / "spark_jobs" / "main.py"),
+            *args,
+        ]

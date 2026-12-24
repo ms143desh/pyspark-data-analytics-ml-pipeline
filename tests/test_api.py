@@ -66,7 +66,13 @@ CSV = b"Age,Monthly Charges,churn\n30,10.5,yes\n40,20.0,no\n50,30.0,yes\n"
 
 def test_health_and_config(env):
     client, _, _ = env
-    assert client.get("/healthz").json() == {"status": "ok", "backend": "local"}
+    assert client.get("/healthz").json() == {
+        "status": "ok",
+        "backend": "local",
+        "storage": "local",
+        "runner": "local",
+        "store": "json",
+    }
     cfg = client.get("/api/config").json()
     assert cfg["backend"] == "local" and "kmeans" in cfg["tasks"]
 

@@ -1,0 +1,38 @@
+# Open-source stack image: one image for the web app (spark-submit driver), Spark master and Spark workers,
+# so Python/Spark versions always match between driver and executors.
+FROM python:3.11-slim-bookworm
+
+ARG HADOOP_AWS_VERSION=3.3.4
+ARG AWS_SDK_VERSION=1.12.262
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps curl tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /opt/java
+
+ENV JAVA_HOME=/opt/java \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    PYSPARK_PYTHON=python3 PYSPARK_DRIVER_PYTHON=python3 \
+    SPARK_HOME=/usr/local/lib/python3.11/site-packages/pyspark \
+    SPARK_WORKER_DIR=/tmp/spark-work SPARK_LOCAL_DIRS=/tmp/spark-local
+ENV PATH="${SPARK_HOME}/bin:${PATH}"
+
+WORKDIR /srv
+COPY app/requirements.txt app/requirements.txt
+COPY requirements-oss.txt .
+RUN pip install --no-cache-dir -r requirements-oss.txt
+
+# S3A connector (matches the Hadoop 3.3.4 client bundled with Spark 3.5)
+RUN curl -fsSL -o "${SPARK_HOME}/jars/hadoop-aws-${HADOOP_AWS_VERSION}.jar" \
+      "https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/${HADOOP_AWS_VERSION}/hadoop-aws-${HADOOP_AWS_VERSION}.jar" \
+ && curl -fsSL -o "${SPARK_HOME}/jars/aws-java-sdk-bundle-${AWS_SDK_VERSION}.jar" \
+      "https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/${AWS_SDK_VERSION}/aws-java-sdk-bundle-${AWS_SDK_VERSION}.jar"
+
+COPY app app
+COPY spark_jobs spark_jobs
+COPY data/sample data/sample
+RUN useradd --create-home --uid 1000 spark && mkdir -p /srv/local_data && chown -R spark /srv/local_data
+USER spark
+
+EXPOSE 8000 7077 8080 4040
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

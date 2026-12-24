@@ -98,3 +98,75 @@ def test_dry_run(capsys):
     assert run_main(["--mode", "local", "--input", "x.csv", "--configs", "1,2", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "local[2]" in out and "--benchmark-task" in out
+
+
+def test_plan_standalone_mode():
+    args = parse_args(
+        [
+            "--mode",
+            "standalone",
+            "--upload-input",
+            "data/bench/x.csv",
+            "--configs",
+            "1,2,4,8",
+            "--run-id",
+            "r1",
+            "--restore-workers",
+            "2",
+        ]
+    )
+    assert args.input == "s3a://sparkpulse/bench/x.csv" and args.output == "s3a://sparkpulse/benchmarks/r1"
+    groups = build_plan(args)
+    assert groups[0][0].func is not None  # upload step
+    scale_cmds = [s.cmd for g in groups for s in g if s.cmd[:3] == ["docker", "compose", "up"]]
+    assert [c[-2] for c in scale_cmds] == [
+        "spark-worker=1",
+        "spark-worker=2",
+        "spark-worker=4",
+        "spark-worker=8",
+        "spark-worker=2",
+    ]
+    assert groups[-1][0].cleanup
+    submit = next(s.cmd for s in groups[4] if "spark-submit" in s.cmd)
+    assert "spark.cores.max=8" in submit and "spark://spark-master:7077" in submit
+    assert submit[submit.index("--output") + 1] == "s3a://sparkpulse/benchmarks/r1/8w"
+
+
+def test_standalone_requires_input():
+    with pytest.raises(SystemExit):
+        parse_args(["--mode", "standalone"])
+
+
+def test_analyze_reads_and_uploads_s3(tmp_path, monkeypatch):
+    import boto3
+    from moto.server import ThreadedMotoServer
+
+    from benchmark import analyze
+
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=0)
+    server.start()
+    host, port = server.get_host_and_port()
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", f"http://{host}:{port}")
+    try:
+        client = analyze._s3_client()
+        client.create_bucket(Bucket="bench-bk")
+        for r in RECORDS:
+            client.put_object(Bucket="bench-bk", Key=f"benchmarks/r/{r['config']}/{r['task']}.json", Body=json.dumps(r))
+        code = analyze.main(
+            [
+                "--input",
+                "s3a://bench-bk/benchmarks/r",
+                "--out",
+                str(tmp_path / "o"),
+                "--docs",
+                "",
+                "--upload",
+                "s3://bench-bk/benchmarks/summary.json",
+            ]
+        )
+        assert code == 0
+        summary = json.loads(client.get_object(Bucket="bench-bk", Key="benchmarks/summary.json")["Body"].read())
+        assert len(summary["results"]) == 6
+        assert boto3  # imported for moto
+    finally:
+        server.stop()

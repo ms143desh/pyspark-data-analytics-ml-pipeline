@@ -3,7 +3,9 @@ PY := .venv/bin/python
 JAVA_HOME ?= $(shell /usr/libexec/java_home -v 17 2>/dev/null)
 export JAVA_HOME
 
-.PHONY: setup sample-data test test-fast lint format run-local docker-build docker-run \
+OSS_WORKERS ?= 2
+
+.PHONY: oss-up oss-down oss-logs oss-scale oss-ps benchmark-oss run-local-oss setup sample-data test test-fast lint format run-local docker-build docker-run \
         gcp-setup cluster upload-code upload-data bench-data smoke deploy benchmark benchmark-local analyze teardown
 
 setup:            ## create venv and install dependencies
@@ -28,6 +30,33 @@ format:
 
 run-local:        ## web app with local Spark backend on http://localhost:8000
 	BACKEND=local $(PY) -m uvicorn app.main:create_app --factory --reload --port 8000
+
+run-local-oss:    ## app with spark-submit runner (local[*]) + SQLite store, no Docker needed
+	BACKEND=local RUNNER_BACKEND=spark_submit STORE_BACKEND=sql SPARK_MASTER_URL="local[*]" \
+	  SPARK_SUBMIT_BIN=.venv/bin/spark-submit $(PY) -m uvicorn app.main:create_app --factory --reload --port 8000
+
+oss-up:           ## start free open-source stack (SeaweedFS S3 + Postgres + Spark standalone + app) on :8000
+	SPARK_WORKERS=$(OSS_WORKERS) docker compose up -d --build
+	@echo "App http://localhost:8000 · Spark UI http://localhost:8080 · S3 http://localhost:8333"
+
+oss-scale:        ## scale Spark workers, e.g. make oss-scale OSS_WORKERS=4
+	docker compose up -d --no-recreate --scale spark-worker=$(OSS_WORKERS) spark-worker
+
+oss-ps:
+	docker compose ps
+
+oss-logs:
+	docker compose logs -f app
+
+oss-down:         ## stop the stack (add ARGS=-v to also delete data volumes)
+	docker compose down $(ARGS)
+
+benchmark-oss:    ## benchmark on 1/2/4/8 Spark standalone workers (Docker) + analysis + publish to UI
+	$(PY) scripts/make_sample_data.py --out data/bench --taxi-rows 500000 --churn-rows 10
+	mv data/bench/sample_taxi.csv data/bench/taxi_500k.csv
+	$(PY) benchmark/run_benchmark.py --mode standalone --upload-input data/bench/taxi_500k.csv --run-id oss-$${RUN_ID:-latest}
+	$(PY) benchmark/analyze.py --input s3a://sparkpulse/benchmarks/oss-$${RUN_ID:-latest} \
+	  --upload s3://sparkpulse/benchmarks/summary.json
 
 docker-build:
 	docker build -t sparkpulse:latest .

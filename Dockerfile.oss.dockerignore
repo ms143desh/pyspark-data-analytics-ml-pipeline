@@ -1,0 +1,12 @@
+.venv
+.git
+local_data
+data/bench
+tests
+benchmark
+docs
+dist
+scripts
+**/__pycache__
+.env
+*.md

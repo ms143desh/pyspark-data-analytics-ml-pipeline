@@ -8,3 +8,5 @@ google-auth==2.63.7
 google-cloud-storage==3.18.2
 google-cloud-dataproc==5.35.0
 google-cloud-firestore==2.34.3
+boto3==1.45.3
+psycopg[binary]==3.3.10

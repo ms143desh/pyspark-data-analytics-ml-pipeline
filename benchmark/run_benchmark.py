@@ -3,6 +3,8 @@
 Modes
   clusters   one Dataproc cluster per config: 1 = single-node, 2/4/8 = standard clusters (deleted afterwards)
   executors  one Dataproc cluster with max(configs) workers, scaling spark.executor.instances (low-quota fallback)
+  standalone open-source stack (docker-compose): scale Spark standalone workers to n, submit via the app
+             container, read/write the S3-compatible store (SeaweedFS/MinIO) - free, no cloud account needed
   local      local[n] Spark on this machine (pipeline check / demo, not a cloud result)
 
 Each job runs the task `warmup + repeats` times inside one Spark application and writes
@@ -11,6 +13,7 @@ Each job runs the task `warmup + repeats` times inside one Spark application and
 Examples
   python benchmark/run_benchmark.py --mode clusters --project P --region europe-west1 --bucket B \
       --input gs://B/raw/nyc-taxi/ --format parquet
+  python benchmark/run_benchmark.py --mode standalone --upload-input data/bench/sample_taxi.csv
   python benchmark/run_benchmark.py --mode local --input data/bench/taxi_big.csv --configs 1,2,4,8
 """
 
@@ -20,6 +23,7 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,15 +38,30 @@ class Step:
     env: dict = field(default_factory=dict)
     cleanup: bool = False  # always run (cluster deletion)
     allow_fail: bool = False
+    func: Callable[[], bool] | None = None  # python step instead of a command
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--mode", choices=["clusters", "executors", "local"], default="clusters")
+    p.add_argument("--mode", choices=["clusters", "executors", "standalone", "local"], default="clusters")
     p.add_argument("--project", default=os.environ.get("PROJECT_ID", ""))
     p.add_argument("--region", default=os.environ.get("REGION", "europe-west1"))
     p.add_argument("--bucket", default=os.environ.get("BUCKET", ""))
-    p.add_argument("--input", required=True, help="Input path (gs:// for cloud modes)")
+    p.add_argument("--input", default="", help="Input path (gs:// for Dataproc, s3a:// for standalone)")
+    p.add_argument("--upload-input", default="", help="standalone: local file to upload to s3a://BUCKET/bench/")
+    p.add_argument(
+        "--worker-cores",
+        type=int,
+        default=int(os.environ.get("SPARK_WORKER_CORES", "1")),
+        help="standalone: cores per Spark worker container",
+    )
+    p.add_argument(
+        "--executor-memory",
+        default="512m",
+        help="standalone: memory per executor (same for every config; keep 8 x this within Docker RAM)",
+    )
+    p.add_argument("--restore-workers", type=int, default=int(os.environ.get("SPARK_WORKERS", "2")))
+    p.add_argument("--spark-ui", default="http://localhost:8080", help="standalone: Spark master UI URL")
     p.add_argument("--format", default="", help="csv|json|parquet (default: from extension)")
     p.add_argument("--configs", default="1,2,4,8", help="Comma list of node counts")
     p.add_argument("--tasks", default="kmeans,aggregate", help="Comma list: kmeans,aggregate,supervised,clean")
@@ -65,15 +84,57 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     args.config_list = sorted({int(c) for c in args.configs.split(",") if c.strip()})
     args.task_list = [t.strip() for t in args.tasks.split(",") if t.strip()]
-    if args.mode != "local" and not (args.project and args.bucket):
+    if args.mode in ("clusters", "executors") and not (args.project and args.bucket):
         p.error("--project and --bucket (or PROJECT_ID/BUCKET env) are required for cloud modes")
+    if args.mode == "standalone":
+        args.bucket = args.bucket or "sparkpulse"
+        if args.upload_input:
+            args.input = args.input or f"s3a://{args.bucket}/bench/{Path(args.upload_input).name}"
+    if not args.input:
+        p.error("--input is required (or --upload-input in standalone mode)")
     if not args.output:
-        args.output = (
-            str(ROOT / "benchmark/results/raw" / args.run_id)
-            if args.mode == "local"
-            else f"gs://{args.bucket}/benchmarks/{args.run_id}"
-        )
+        args.output = {
+            "local": str(ROOT / "benchmark/results/raw" / args.run_id),
+            "standalone": f"s3a://{args.bucket}/benchmarks/{args.run_id}",
+        }.get(args.mode, f"gs://{args.bucket}/benchmarks/{args.run_id}")
     return args
+
+
+def s3_client():
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=os.environ.get("S3_PUBLIC_ENDPOINT_URL", "http://localhost:8333"),
+        aws_access_key_id=os.environ.get("S3_ACCESS_KEY", "sparkpulse"),
+        aws_secret_access_key=os.environ.get("S3_SECRET_KEY", "sparkpulse-secret"),
+        region_name=os.environ.get("S3_REGION", "us-east-1"),
+    )
+
+
+def upload_input(args) -> bool:
+    key = args.input.split("/", 3)[3]
+    print(f"  uploading {args.upload_input} -> s3://{args.bucket}/{key}", flush=True)
+    s3_client().upload_file(args.upload_input, args.bucket, key)
+    return True
+
+
+def wait_for_workers(spark_ui: str, n: int, timeout: int = 180) -> bool:
+    import json
+    import urllib.request
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{spark_ui.rstrip('/')}/json/", timeout=5) as resp:
+                alive = json.load(resp)["aliveworkers"]
+            print(f"  alive workers: {alive}/{n}", flush=True)
+            if alive == n:
+                return True
+        except OSError as exc:
+            print(f"  waiting for Spark master: {exc}", flush=True)
+        time.sleep(5)
+    return False
 
 
 def job_args(args, nodes: int, task: str, label: str) -> list[str]:
@@ -100,6 +161,39 @@ def job_args(args, nodes: int, task: str, label: str) -> list[str]:
     if args.format:
         out += ["--format", args.format]
     return out
+
+
+def standalone_submit(args, nodes: int, task: str, label: str) -> list[str]:
+    cores = nodes * args.worker_cores
+    conf = {
+        "spark.cores.max": cores,
+        "spark.executor.cores": args.worker_cores,
+        "spark.executor.memory": args.executor_memory,
+        "spark.sql.shuffle.partitions": max(8, 3 * cores),
+    }
+    cmd = [
+        "docker",
+        "compose",
+        "exec",
+        "-T",
+        "app",
+        "spark-submit",
+        "--master",
+        "spark://spark-master:7077",
+        "--name",
+        f"sparkpulse-bench-{label}-{task}",
+        "--properties-file",
+        "/srv/local_data/dist/sparkpulse-spark.conf",
+    ]
+    for key, value in conf.items():
+        cmd += ["--conf", f"{key}={value}"]
+    return [
+        *cmd,
+        "--py-files",
+        "/srv/local_data/dist/spark_jobs.zip",
+        "/srv/spark_jobs/main.py",
+        *job_args(args, nodes, task, label),
+    ]
 
 
 def cluster_create(args, name: str, nodes: int) -> list[str]:
@@ -184,6 +278,33 @@ def build_plan(args) -> list[list[Step]]:
             groups.append(group)
         return groups
 
+    if args.mode == "standalone":
+        if args.upload_input:
+            groups.append([Step(f"upload {args.upload_input}", [], func=lambda: upload_input(args))])
+        for n in args.config_list:
+            label = f"{n}w"
+            scale = ["docker", "compose", "up", "-d", "--no-recreate", "--scale", f"spark-worker={n}", "spark-worker"]
+            group = [
+                Step(f"scale spark-worker={n}", scale),
+                Step(f"wait for {n} workers", [], func=lambda n=n: wait_for_workers(args.spark_ui, n)),
+            ]
+            group += [
+                Step(f"{label} {t}", standalone_submit(args, n, t, label), allow_fail=True) for t in args.task_list
+            ]
+            groups.append(group)
+        restore = [
+            "docker",
+            "compose",
+            "up",
+            "-d",
+            "--no-recreate",
+            "--scale",
+            f"spark-worker={args.restore_workers}",
+            "spark-worker",
+        ]
+        groups.append([Step(f"restore spark-worker={args.restore_workers}", restore, cleanup=True)])
+        return groups
+
     if args.mode == "clusters":
         for n in args.config_list:
             name = f"{args.cluster_prefix}-{n}n-{args.run_id[-6:]}".lower()
@@ -218,6 +339,9 @@ def build_plan(args) -> list[list[Step]]:
 
 
 def run_step(step: Step, dry_run: bool) -> bool:
+    if step.func:
+        print(f"\n[{datetime.now():%H:%M:%S}] {step.description}", flush=True)
+        return True if dry_run else bool(step.func())
     printable = " ".join(shlex.quote(c) for c in step.cmd)
     env_note = " ".join(f"{k}={shlex.quote(v)}" for k, v in step.env.items())
     print(

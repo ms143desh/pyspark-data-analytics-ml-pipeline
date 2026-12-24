@@ -7,6 +7,7 @@ Usage
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -17,8 +18,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _s3_client():
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=os.environ.get("S3_PUBLIC_ENDPOINT_URL", "http://localhost:8333"),
+        aws_access_key_id=os.environ.get("S3_ACCESS_KEY", "sparkpulse"),
+        aws_secret_access_key=os.environ.get("S3_SECRET_KEY", "sparkpulse-secret"),
+        region_name=os.environ.get("S3_REGION", "us-east-1"),
+    )
+
+
+def _split_s3(uri: str) -> tuple[str, str]:
+    bucket, _, key = uri.split("://", 1)[1].partition("/")
+    return bucket, key
+
+
 def load_records(path: str) -> list[dict]:
-    if path.startswith("gs://"):
+    if path.startswith(("s3://", "s3a://")):
+        bucket, prefix = _split_s3(path)
+        client = _s3_client()
+        tmp = Path(tempfile.mkdtemp(prefix="sparkpulse-bench-"))
+        for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+            for obj in page.get("Contents", []):
+                if obj["Key"].endswith(".json"):
+                    target = tmp / obj["Key"]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    client.download_file(bucket, obj["Key"], str(target))
+        root = tmp
+    elif path.startswith("gs://"):
         tmp = Path(tempfile.mkdtemp(prefix="sparkpulse-bench-"))
         subprocess.run(["gcloud", "storage", "cp", "-r", f"{path.rstrip('/')}/*", str(tmp)], check=True)
         root = tmp
@@ -165,7 +194,9 @@ def main(argv=None) -> int:
     rows = compute_summary(records)
     labels = {r.get("config", "") for r in records}
     mode = args.mode or (
-        "local[n] threads"
+        "Spark standalone workers"
+        if any(lbl.endswith("w") for lbl in labels)
+        else "local[n] threads"
         if any(lbl.startswith("local") for lbl in labels)
         else "Dataproc executors"
         if any(lbl.endswith("e") for lbl in labels)
@@ -180,7 +211,10 @@ def main(argv=None) -> int:
     }
     summary = write_outputs(records, rows, Path(args.out), Path(args.docs) if args.docs else None, meta)
     print(to_markdown(rows))
-    if args.upload:
+    if args.upload.startswith(("s3://", "s3a://")):
+        bucket, key = _split_s3(args.upload)
+        _s3_client().upload_file(str(Path(args.out) / "summary.json"), bucket, key)
+    elif args.upload:
         subprocess.run(["gcloud", "storage", "cp", str(Path(args.out) / "summary.json"), args.upload], check=True)
     if args.publish_local:
         target = Path(args.publish_local) / "benchmarks" / "summary.json"

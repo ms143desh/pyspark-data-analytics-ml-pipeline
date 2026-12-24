@@ -20,7 +20,7 @@
     <ol class="tasks-list">
       {% for key, label in task_labels.items() %}<li><code>{{ key }}</code> {{ label }}</li>{% endfor %}
     </ol>
-    <small class="muted">Outputs are written to <code>outputs/&lt;job_id&gt;/</code> in {% if settings.backend == 'gcp' %}<code>gs://{{ settings.bucket }}</code>{% else %}local storage{% endif %}.</small>
+    <small class="muted">Outputs are written to <code>outputs/&lt;job_id&gt;/</code> in {% if settings.storage == 'gcs' %}<code>gs://{{ settings.bucket }}</code>{% elif settings.storage == 's3' %}<code>s3://{{ settings.bucket }}</code> (S3/MinIO){% else %}local storage{% endif %}.</small>
   </article>
 </div>
 <article>

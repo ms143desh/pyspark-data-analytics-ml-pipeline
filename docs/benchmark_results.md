@@ -27,7 +27,33 @@
 | aggregate | 4 | 3 | | | | |
 | aggregate | 8 | 3 | | | | |
 
-## Local check (`make benchmark-local`, not a cloud result)
+## Open-source stack: Spark standalone workers in Docker (`make benchmark-oss`)
+`run_benchmark.py --mode standalone` scales the `spark-worker` service to 1/2/4/8 containers (1 core each, same
+executor memory for every config), waits until the Spark master reports that many workers, and submits the task
+through the app container. Input and results live in the S3 store (`s3a://sparkpulse/...`). `analyze.py` reads them
+from S3 and can publish `summary.json` to the `/benchmarks` page.
+
+Measured on a laptop (one Docker Desktop VM with 8 GB RAM, 500k synthetic taxi rows):
+
+| Task | Workers | Runs | Avg time (s) | Std (s) | Speedup | Efficiency |
+|---|---:|---:|---:|---:|---:|---:|
+| aggregate | 1 | 3 | 1.78 | 0.11 | 1.00x | 100.0% |
+| aggregate | 2 | 3 | 3.10 | 0.30 | 0.57x | 28.7% |
+| aggregate | 4 | 3 | 2.43 | 0.23 | 0.73x | 18.3% |
+| aggregate | 8 | 3 | 9.44 | 10.92 | 0.19x | 2.4% |
+| kmeans | 1 | 3 | 12.80 | 0.48 | 1.00x | 100.0% |
+| kmeans | 2 | 3 | 14.87 | 1.81 | 0.86x | 43.0% |
+| kmeans | 4 | 3 | 14.90 | 2.35 | 0.86x | 21.5% |
+| kmeans | 8 | – | failed | | | (executor/driver OOM-killed) |
+
+**Interpretation.** All "workers" share one 8 GB VM, so adding containers adds JVM and network overhead without adding
+real resources. Remote shuffle between containers replaces in-process data access, and at 8 workers memory pressure
+caused heartbeat timeouts and OOM kills. Two fixes are already applied: `SPARK_DAEMON_MEMORY=256m` for the Spark
+daemons and a uniform `--executor-memory`, default 512m. Treat this table as a functional test of the open-source
+benchmark path, **not** as scaling evidence.
+For real speedup numbers, use the Dataproc mode, or point `SPARK_MASTER_URL` at a standalone cluster whose workers run
+on separate machines (e.g. several free-tier VMs).
+
 Same scripts with `local[n]` threads on a 12-core laptop, using a synthetic taxi-like CSV with 1.025M rows
 (975k after cleaning). This run checks the benchmark and analysis pipeline end to end.
 

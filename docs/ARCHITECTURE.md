@@ -40,12 +40,26 @@ Browser ──HTTPS──► Cloud Run (FastAPI, app/)
 | `DONE` | completed |
 | `ERROR`, `CANCELLED`, `ATTEMPT_FAILURE` | failed (message taken from the job's own `error.json` when available) |
 
-**Pluggable backends** (`app/services.py`): the API depends on three small interfaces, `Storage`, `Runner` and `Store`.
-- `BACKEND=gcp`: `GCSStorage`, `DataprocRunner`, `FirestoreStore`
-- `BACKEND=local`: `LocalStorage`, `LocalRunner` (local Spark subprocesses with a bounded queue, so the *queued* state is
-  real), `JsonFileStore`
+**Pluggable backends** (`app/config.py`, `app/services.py`): the API depends on three small interfaces, `Storage`,
+`Runner` and `Store`. Each one is chosen by an environment variable. `BACKEND` is only a preset.
 
-The UI, the API code and the Spark entrypoint are the same in both modes.
+| Interface | Cloud | Open source (free) | Local |
+|---|---|---|---|
+| `Storage` (`STORAGE_BACKEND`) | `GCSStorage`: V4 signed URLs | `S3Storage`: SeaweedFS/MinIO/AWS via boto3, presigned URLs signed with `S3_PUBLIC_ENDPOINT_URL`, Spark uses `s3a://` | `LocalStorage`: upload/download through the API |
+| `Runner` (`RUNNER_BACKEND`) | `DataprocRunner`: Jobs API, states from Dataproc | `SparkSubmitRunner`: `spark-submit` (client mode) to `SPARK_MASTER_URL` (standalone/YARN/k8s/local); conf in a private properties file | `LocalRunner`: `python -m spark_jobs.main` |
+| `Store` (`STORE_BACKEND`) | `FirestoreStore` | `SqlStore`: PostgreSQL (psycopg, `SELECT … FOR UPDATE`) or SQLite | `JsonFileStore` |
+
+`SparkSubmitRunner` and `LocalRunner` share a bounded worker pool, so extra jobs really wait in the *queued* state.
+Their states map onto the same queued/running/completed/failed model as Dataproc. The UI, the API code and the Spark
+entrypoint are the same in every mode.
+
+**Open-source deployment** (`docker-compose.yml`):
+
+```
+browser ──► app :8000 (FastAPI + spark-submit driver) ──► spark-master :7077 ──► spark-worker × N (executors)
+   │              │  └─► postgres (job/dataset documents)               │
+   └─presigned──► seaweedfs :8333 (S3 API) ◄────────── s3a:// read/write ┘
+```
 
 ## 2. Spark pipeline (`spark_jobs/`)
 

@@ -7,7 +7,8 @@ The outputs include dataset metrics, a cleaned dataset, MLlib models (supervised
 | | |
 |---|---|
 | **Live app** | `https://<cloud-run-url>` *(fill in after `make deploy`)* |
-| **Stack** | PySpark 3.5 / MLlib on Dataproc 2.2 · Cloud Storage · FastAPI on Cloud Run · Firestore · Chart.js |
+| **Stack (cloud)** | PySpark 3.5 / MLlib on Dataproc 2.2 · Cloud Storage · FastAPI on Cloud Run · Firestore · Chart.js |
+| **Stack (free / open source)** | Apache Spark standalone cluster · SeaweedFS (S3-compatible) · PostgreSQL · same app. One `docker compose up` |
 | **Docs** | [Architecture](docs/ARCHITECTURE.md) · [Benchmark results](docs/benchmark_results.md) · [Build plan](PROJECT_PLAN.md) |
 
 ![Job detail](docs/screenshots/job_detail.png)
@@ -28,11 +29,52 @@ The outputs include dataset metrics, a cleaned dataset, MLlib models (supervised
 app/            FastAPI web app (Cloud Run): API, storage/runner/store adapters, templates, static JS/CSS
 spark_jobs/     PySpark pipeline (zipped to GCS, run by Dataproc): ingest, profiling, cleaning, ML, analytics
 benchmark/      run_benchmark.py (1/2/4/8 node runs) + analyze.py (speedup/efficiency/chart)
+docker-compose.yml, Dockerfile.oss   free open-source stack (SeaweedFS S3, PostgreSQL, Spark standalone, app)
 scripts/        GCP setup, cluster, code/data upload, deploy, smoke test, teardown, sample data generator
-tests/          128 pytest tests: Spark unit tests, pipeline e2e, API, cloud adapters (mocked), full-stack e2e
+tests/          pytest suite: Spark unit tests, pipeline e2e, API, cloud adapters (mocked), full-stack e2e
 data/sample/    small datasets with nulls, duplicates and invalid rows (taxi trips, customer churn)
 docs/           architecture, benchmark results, screenshots
 ```
+
+## Deployment modes (configured by environment variables)
+
+`BACKEND` selects a preset. `STORAGE_BACKEND`, `RUNNER_BACKEND` and `STORE_BACKEND` override single components, so any
+combination works, for example Dataproc + GCS with job history in PostgreSQL. All variables are listed in [.env.example](.env.example).
+
+| `BACKEND` | Storage | Spark execution | Job metadata | Cost |
+|---|---|---|---|---|
+| `gcp` | Google Cloud Storage (`gcs`) | Dataproc cluster (`dataproc`) | Firestore (`firestore`) | pay-as-you-go / free-trial credit |
+| `oss` | S3-compatible (`s3`): SeaweedFS, MinIO, Garage, Ceph, AWS S3 | `spark-submit` to Spark standalone / YARN / k8s / `local[*]` (`spark_submit`) | PostgreSQL or SQLite (`sql`) | **free** |
+| `local` | filesystem (`local`) | local Spark subprocess (`local`) | JSON file (`json`) | **free** |
+
+The Spark code (`spark_jobs/`), the UI and the API are the same in every mode. Only the adapters in
+`app/storage.py`, `app/runner.py` and `app/store.py` differ.
+
+## Free open-source stack (Docker)
+
+```bash
+make oss-up                      # builds one image; starts SeaweedFS, PostgreSQL, Spark master + 2 workers, app
+open http://localhost:8000       # app  ·  http://localhost:8080 Spark master UI  ·  :8333 S3 endpoint
+make oss-scale OSS_WORKERS=4     # scale Spark workers
+make benchmark-oss               # 1/2/4/8 standalone workers -> speedup/efficiency -> /benchmarks page
+make oss-down                    # stop (ARGS=-v also deletes the data volumes)
+```
+
+How it maps to the cloud design:
+- **SeaweedFS (Apache-2.0) replaces GCS.**
+  - Browsers upload and download through S3 presigned URLs, with bucket CORS set automatically.
+  - Spark reads and writes `s3a://` through the bundled `hadoop-aws` connector.
+  - MinIO no longer publishes Docker images, so the compose file uses SeaweedFS. Any S3 endpoint works via `S3_ENDPOINT_URL`.
+- **Spark standalone replaces Dataproc.**
+  - The app container runs `spark-submit` in client mode against `spark://spark-master:7077`.
+  - Executors run on the `spark-worker` containers.
+  - All containers share one image (Python 3.11 + Java 17 + PySpark 3.5.3), so driver and executor versions always match.
+- **PostgreSQL replaces Firestore.** Jobs and datasets are stored as JSON documents in one table.
+- **Credentials:** the defaults are dev values. Override `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env`.
+  The Spark conf, including S3 keys, is passed through a `chmod 600` properties file, never on the command line or in job logs.
+- **Hosting:** the stack is plain Docker Compose, so it also runs on any free-tier VM or home server.
+
+Without Docker, `make run-local-oss` runs the app with the `spark_submit` runner on `local[*]` and a SQLite store.
 
 ## Run locally (no cloud needed)
 
@@ -92,7 +134,7 @@ Results go to [docs/benchmark_results.md](docs/benchmark_results.md) and appear 
 ## Testing
 
 ```bash
-make test        # 128 tests
+make test        # full suite
 make test-fast   # skip the slow full-stack subprocess tests
 make lint        # ruff
 ```
@@ -104,4 +146,5 @@ make lint        # ruff
 | `test_validation`, `test_api` | upload validation rules, the whole REST API with a controllable fake runner: lifecycle queued → running → completed/failed, downloads, cancel, auth token, path traversal |
 | `test_gcp_adapters` | Dataproc job spec, state mapping and timestamps, GCS signed URLs, Firestore calls (mocked clients) |
 | `test_e2e_local` | HTTP upload → validate → submit → real Spark subprocess → queued/running/completed → download; Spark-side failure shown as `failed` |
-| `test_benchmark` | speedup/efficiency maths, chart/table outputs, benchmark command plans (clusters / executors / local) |
+| `test_oss_backends` | env presets and overrides, S3 storage + presigned upload/download against a moto S3 server, API on S3, SQL store (SQLite; PostgreSQL with `TEST_POSTGRES_URL`), Spark conf secrecy, a real `spark-submit` job through the API |
+| `test_benchmark` | speedup/efficiency maths, chart/table outputs, benchmark command plans (clusters / executors / standalone / local), S3 result loading |

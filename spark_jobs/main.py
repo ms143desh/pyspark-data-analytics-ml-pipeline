@@ -232,10 +232,11 @@ def run_benchmark(spark: SparkSession, args) -> dict:
     raw = load_input(spark, args)
     target = args.target or choose_default_target(raw)
     if args.benchmark_task == "clean":
-        data = raw.cache()
+        data = raw
     else:
         data, _ = clean_dataframe(raw, target=target)
-        data = data.cache()
+    # spread the cached input evenly so every core/node gets work (small files load as few partitions)
+    data = data.repartition(partitions).cache()
     rows = data.count()
     prep_s = time.perf_counter() - prep_start
     features = select_features(data, target=target)
@@ -271,6 +272,7 @@ def run_benchmark(spark: SparkSession, args) -> dict:
         "executors": _executor_count(spark),
         "default_parallelism": spark.sparkContext.defaultParallelism,
         "shuffle_partitions": partitions,
+        "input_partitions": data.rdd.getNumPartitions(),
         "timestamp": now_iso(),
     }
     data.unpersist()

@@ -1,0 +1,4 @@
+# Runtime for the open-source stack image (app + Spark master/workers): app deps + PySpark/MLlib
+-r app/requirements.txt
+pyspark==3.5.3
+numpy==2.1.3

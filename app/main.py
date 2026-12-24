@@ -271,16 +271,19 @@ def create_app(services: Services | None = None) -> FastAPI:
     # ---------- API ----------
     @app.get("/healthz")
     def healthz():
-        return {"status": "ok", "backend": settings.backend}
+        return {"status": "ok", "backend": settings.backend, **settings.components}
 
     @app.get("/api/config")
     def config():
         return {
             "backend": settings.backend,
+            "components": settings.components,
             "project_id": settings.project_id,
             "region": settings.region,
             "bucket": settings.bucket,
-            "cluster": settings.cluster_name if settings.backend == "gcp" else "local",
+            "cluster": {"dataproc": settings.cluster_name, "spark_submit": settings.spark_master_url}.get(
+                settings.runner, "local"
+            ),
             "max_upload_mb": settings.max_upload_mb,
             "poll_interval_s": settings.poll_interval_s,
             "tasks": TASK_LABELS,
@@ -414,6 +417,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             "output_key": f"outputs/{job_id}",
             "output_uri": storage.uri(f"outputs/{job_id}"),
             "backend": settings.backend,
+            "runner": settings.runner,
         }
         try:
             job.update(runner.submit(job_id, build_pipeline_args(job, ds, services)))
