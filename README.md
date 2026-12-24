@@ -1,0 +1,107 @@
+# SparkPulse: Cloud PySpark Data Analytics & ML Pipeline
+
+SparkPulse is a cloud-deployed MVP for distributed data processing. You upload a CSV, JSON or Parquet dataset to
+cloud storage, start a PySpark job on **Google Cloud Dataproc**, follow its status live, and download the outputs.
+The outputs include dataset metrics, a cleaned dataset, MLlib models (supervised + K-Means) and analytics tables.
+
+| | |
+|---|---|
+| **Live app** | `https://<cloud-run-url>` *(fill in after `make deploy`)* |
+| **Stack** | PySpark 3.5 / MLlib on Dataproc 2.2 · Cloud Storage · FastAPI on Cloud Run · Firestore · Chart.js |
+| **Docs** | [Architecture](docs/ARCHITECTURE.md) · [Benchmark results](docs/benchmark_results.md) · [Build plan](PROJECT_PLAN.md) |
+
+![Job detail](docs/screenshots/job_detail.png)
+
+## Requirements coverage
+
+| # | Requirement | Implementation |
+|---|---|---|
+| 1 | Cloud storage & ingestion with validation | Browser uploads go straight to GCS through V4 signed URLs. The API validates extension, size, CSV header/columns, JSON records and Parquet magic bytes (`app/validation.py`). Spark re-validates (non-empty, ≥2 columns, target exists, not all null) in `spark_jobs/ingest.py` |
+| 2 | ≥5 metrics + ≥2 cleaning ops | `spark_jobs/profiling.py`: rows, columns, data types, missing values (null + NaN), distinct, min/max/mean/std/median, duplicate rows. `spark_jobs/cleaning.py`: remove duplicates, drop >50%-null columns, drop null-target rows, filter invalid rows (taxi rules), impute medians/"unknown" |
+| 3 | ≥4 Spark tasks, outputs to cloud | **Supervised**: RandomForest + Linear/Logistic regression, auto regression vs classification (`supervised.py`). **Unsupervised**: K-Means + silhouette + optional elbow (`clustering.py`). **Analytics 1**: Pearson correlation matrix + feature importance (`feature_analysis.py`). **Analytics 2**: group-by KPIs (`aggregation.py`). Everything is written to `gs://<bucket>/outputs/<job_id>/` |
+| 4 | Web UI: upload, trigger, status, history, download | FastAPI + Jinja2 + vanilla JS. Pages: dashboard, datasets, jobs/history, job detail (charts, tables, downloads), benchmarks. Status mapping: Dataproc `PENDING/SETUP_DONE` → **queued**, `RUNNING` → **running**, `DONE` → **completed**, `ERROR/CANCELLED` → **failed** |
+| 5 | Benchmark on 1/2/4/8 nodes | `benchmark/run_benchmark.py` (Dataproc cluster per config, warm-up + 3 timed runs) and `benchmark/analyze.py` (avg, std, speedup, efficiency, chart, Markdown table, UI JSON) |
+
+## Repository layout
+
+```
+app/            FastAPI web app (Cloud Run): API, storage/runner/store adapters, templates, static JS/CSS
+spark_jobs/     PySpark pipeline (zipped to GCS, run by Dataproc): ingest, profiling, cleaning, ML, analytics
+benchmark/      run_benchmark.py (1/2/4/8 node runs) + analyze.py (speedup/efficiency/chart)
+scripts/        GCP setup, cluster, code/data upload, deploy, smoke test, teardown, sample data generator
+tests/          128 pytest tests: Spark unit tests, pipeline e2e, API, cloud adapters (mocked), full-stack e2e
+data/sample/    small datasets with nulls, duplicates and invalid rows (taxi trips, customer churn)
+docs/           architecture, benchmark results, screenshots
+```
+
+## Run locally (no cloud needed)
+
+Prerequisites: Python 3.11, Java 17 (`brew install openjdk@17`), [uv](https://github.com/astral-sh/uv).
+
+```bash
+make setup          # .venv + dependencies
+make test           # full test suite (about 3-4 min, starts local Spark)
+make run-local      # http://localhost:8000 with BACKEND=local (local Spark, filesystem storage)
+```
+
+The local backend uses the same API and the same `spark_jobs.main` entrypoint as Dataproc. It runs the jobs as
+`python -m spark_jobs.main` subprocesses in a bounded queue.
+
+## Deploy to Google Cloud
+
+```bash
+cp .env.example .env              # set PROJECT_ID, REGION, BUCKET, BACKEND=gcp
+gcloud auth login && gcloud auth application-default login
+make gcp-setup                    # APIs, bucket + CORS, Firestore, service account + IAM
+make cluster                      # Dataproc cluster sparkpulse-main (1 master + 2 workers)
+make upload-code                  # dist/spark_jobs.zip + main.py -> gs://$BUCKET/code/
+make upload-data MONTHS="2024-01" # sample files + NYC TLC taxi month(s)
+make smoke                        # one pipeline job directly on Dataproc
+make deploy                       # Cloud Run service "sparkpulse"; prints the public URL
+```
+
+Optional: set `APP_ACCESS_TOKEN` in `.env` before deploying to protect the UI with a shared token
+(open `https://<url>/?token=<token>` once; a cookie is set).
+
+## Benchmark
+
+```bash
+make upload-data MONTHS="2024-01 2024-02 2024-03"
+make bench-data                   # schema-consistent gs://$BUCKET/bench/taxi
+make benchmark                    # MODE=clusters (default): 1 (single-node), 2, 4, 8 workers
+make analyze RUN=gs://$BUCKET/benchmarks/<run_id> UPLOAD=gs://$BUCKET/benchmarks/summary.json
+```
+
+If the CPU quota is too low for 8 workers, use `MODE=executors`. This runs one cluster and scales
+`spark.executor.instances` 1/2/4/8. `make benchmark-local` runs the same chain with `local[n]` to check the pipeline.
+Results go to [docs/benchmark_results.md](docs/benchmark_results.md) and appear on the `/benchmarks` page.
+
+## Pipeline outputs (`outputs/<job_id>/`)
+
+| File | Content |
+|---|---|
+| `summary.json` | everything below in one document (used by the UI), task status, timings |
+| `profile.json` | dataset metrics per column |
+| `cleaning_report.json`, `cleaned/` | cleaning steps with row counts, cleaned Parquet dataset |
+| `supervised/metrics.json`, `predictions_sample.csv`, `feature_importance.csv`, `model/` | model comparison (RMSE/MAE/R² or accuracy/F1/AUC), sample predictions, importances, optional saved model |
+| `kmeans/metrics.json`, `cluster_sizes.csv`, `cluster_profiles.csv` | silhouette, WSSSE, cluster sizes and feature means, optional elbow curve |
+| `features/correlations.json`, `correlation_matrix.csv` | Pearson matrix, top pairs, target correlations |
+| `aggregation/*.csv`, `results.json` | KPIs by hour / weekday / payment type / top zones (taxi), or by categorical column |
+| `timings.json`, `error.json` | per-task seconds; error and traceback on failure |
+
+## Testing
+
+```bash
+make test        # 128 tests
+make test-fast   # skip the slow full-stack subprocess tests
+make lint        # ruff
+```
+
+| Suite | What it covers |
+|---|---|
+| `test_ingest`, `test_profiling`, `test_cleaning`, `test_ml`, `test_aggregation`, `test_io_utils` | Spark logic on small DataFrames with known answers (exact metrics, cleaning counts, R² / AUC / silhouette thresholds) |
+| `test_pipeline_e2e` | the real `spark_jobs.main` entrypoint: all output files, CSV/JSON/Parquet inputs, task subsets, isolated task failures, `error.json`, benchmark mode |
+| `test_validation`, `test_api` | upload validation rules, the whole REST API with a controllable fake runner: lifecycle queued → running → completed/failed, downloads, cancel, auth token, path traversal |
+| `test_gcp_adapters` | Dataproc job spec, state mapping and timestamps, GCS signed URLs, Firestore calls (mocked clients) |
+| `test_e2e_local` | HTTP upload → validate → submit → real Spark subprocess → queued/running/completed → download; Spark-side failure shown as `failed` |
+| `test_benchmark` | speedup/efficiency maths, chart/table outputs, benchmark command plans (clusters / executors / local) |

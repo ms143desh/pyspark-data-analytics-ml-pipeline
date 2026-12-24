@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job_id }}{% endblock %}
+{% block body_attrs %}data-job-id="{{ job_id }}"{% endblock %}
+{% block content %}
+<p><a href="/jobs">← All jobs</a></p>
+<article id="job-header">
+  <div class="row-between">
+    <div>
+      <h3 class="no-margin">Job <code>{{ job_id }}</code></h3>
+      <small id="job-dataset" class="muted"></small>
+    </div>
+    <div class="row-gap">
+      <span id="job-status"></span>
+      <button id="cancel-btn" class="outline secondary small" hidden>Cancel</button>
+    </div>
+  </div>
+  <div class="timeline" id="job-timeline"></div>
+  <div id="job-error-box"></div>
+</article>
+<div id="job-running" hidden>
+  <article aria-busy="true">Spark job in progress, results appear here when it finishes…</article>
+</div>
+<div id="job-results"></div>
+<article id="downloads-card" hidden>
+  <header><strong>Output files</strong> <small class="muted" id="output-uri"></small></header>
+  <div class="table-wrap"><table class="striped" id="downloads-table"><tbody></tbody></table></div>
+</article>
+{% endblock %}

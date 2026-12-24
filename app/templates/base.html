@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SparkPulse{% endblock %} · SparkPulse</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-page="{{ page }}" {% block body_attrs %}{% endblock %}>
+  <header class="topbar">
+    <nav class="container">
+      <ul>
+        <li><a href="/" class="brand"><span class="logo">⚡</span> SparkPulse</a></li>
+      </ul>
+      <ul>
+        <li><a href="/" {% if page == 'index' %}aria-current="page"{% endif %}>Dashboard</a></li>
+        <li><a href="/datasets" {% if page == 'datasets' %}aria-current="page"{% endif %}>Datasets</a></li>
+        <li><a href="/jobs" {% if page in ('jobs', 'job_detail') %}aria-current="page"{% endif %}>Jobs</a></li>
+        <li><a href="/benchmarks" {% if page == 'benchmarks' %}aria-current="page"{% endif %}>Benchmarks</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container footer">
+    <small>SparkPulse · Cloud PySpark Analytics &amp; ML Pipeline ·
+      backend: <code>{{ settings.backend }}</code>
+      {% if settings.backend == 'gcp' %} · Dataproc cluster <code>{{ settings.cluster_name }}</code> ({{ settings.region }}){% endif %}
+    </small>
+  </footer>
+  {% block dialogs %}{% endblock %}
+</body>
+</html>

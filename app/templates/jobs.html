@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<hgroup class="row-between">
+  <div>
+    <h2>Jobs &amp; history</h2>
+    <p>Status refreshes automatically every {{ settings.poll_interval_s }} seconds.</p>
+  </div>
+  <a href="/datasets" role="button" class="outline">+ New job</a>
+</hgroup>
+<div class="filters" id="status-filter">
+  <button class="chip active" data-status="">All</button>
+  <button class="chip" data-status="queued">Queued</button>
+  <button class="chip" data-status="running">Running</button>
+  <button class="chip" data-status="completed">Completed</button>
+  <button class="chip" data-status="failed">Failed</button>
+</div>
+<article>
+  <div class="table-wrap">
+    <table class="striped" id="jobs-table">
+      <thead><tr><th>Job</th><th>Dataset</th><th>Tasks</th><th>Status</th><th>Submitted</th><th>Started</th><th>Finished</th><th>Duration</th></tr></thead>
+      <tbody><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</article>
+{% endblock %}

@@ -1,0 +1,13 @@
+.venv
+.git
+local_data
+data
+tests
+benchmark
+docs
+dist
+spark_jobs
+scripts
+**/__pycache__
+.env
+*.md

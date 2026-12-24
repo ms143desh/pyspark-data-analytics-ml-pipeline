@@ -1,0 +1,15 @@
+<article class="upload-card">
+  <header><strong>Upload dataset</strong> <small class="muted">CSV, JSON (lines or array) or Parquet · max {{ settings.max_upload_mb }} MB</small></header>
+  <form id="upload-form">
+    <div class="grid upload-row">
+      <input type="file" id="upload-file" name="file" accept=".csv,.json,.jsonl,.ndjson,.parquet" required>
+      <button type="submit" id="upload-btn">Upload &amp; validate</button>
+    </div>
+    <progress id="upload-progress" value="0" max="100" hidden></progress>
+    <div id="upload-result" class="result" aria-live="polite"></div>
+  </form>
+  <details id="samples-box">
+    <summary>Or use a sample dataset</summary>
+    <div id="samples-list" class="chips"><span class="muted">Loading…</span></div>
+  </details>
+</article>

@@ -1,0 +1,20 @@
+[project]
+name = "sparkpulse"
+version = "1.0.0"
+description = "SparkPulse - Cloud PySpark Data Analytics & ML Pipeline"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["slow: end-to-end tests that launch real local Spark jobs"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning", "ignore:Using `httpx`"]

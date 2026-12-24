@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Benchmarks{% endblock %}
+{% block content %}
+<hgroup>
+  <h2>Performance evaluation</h2>
+  <p>Execution time of Spark tasks on 1, 2, 4 and 8 worker-node Dataproc configurations (average of repeated runs).
+     Speedup S(n) = T(1) / T(n); efficiency E(n) = S(n) / n.</p>
+</hgroup>
+<div id="bench-empty" hidden>
+  <article>No benchmark results published yet. Run <code>make benchmark</code> and <code>make analyze</code>, which upload <code>benchmarks/summary.json</code>.</article>
+</div>
+<div id="bench-content" hidden>
+  <article>
+    <header><strong>Summary table</strong> <small class="muted" id="bench-meta"></small></header>
+    <div class="table-wrap"><table class="striped" id="bench-table"></table></div>
+  </article>
+  <div class="grid three-col">
+    <article><header><strong>Average time (s)</strong></header><canvas id="chart-time"></canvas></article>
+    <article><header><strong>Speedup</strong></header><canvas id="chart-speedup"></canvas></article>
+    <article><header><strong>Efficiency</strong></header><canvas id="chart-eff"></canvas></article>
+  </div>
+</div>
+{% endblock %}

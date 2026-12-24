@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+dist/
+local_data/
+spark-warehouse/
+metastore_db/
+derby.log
+*.crc
+.DS_Store
+.idea/
+.vscode/
+benchmark/results/raw/
+data/bench/

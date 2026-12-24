@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<article class="narrow">
+  <header><strong>Access token required</strong></header>
+  {% if error %}<p class="error-text">Invalid token.</p>{% endif %}
+  <form method="get">
+    <input type="password" name="token" placeholder="Access token" required autofocus>
+    <button type="submit">Continue</button>
+  </form>
+</article>
+{% endblock %}

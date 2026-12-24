@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Datasets{% endblock %}
+{% block content %}
+<hgroup>
+  <h2>Datasets</h2>
+  <p>Uploaded files are validated (type, size, header/schema) before jobs can run on them.</p>
+</hgroup>
+{% include "_upload.html" %}
+<article>
+  <header><strong>All datasets</strong></header>
+  <div class="table-wrap">
+    <table class="striped" id="datasets-table">
+      <thead><tr><th>Name</th><th>Format</th><th>Size</th><th>Status</th><th>Columns</th><th>Created</th><th></th></tr></thead>
+      <tbody><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</article>
+{% endblock %}
+{% block dialogs %}
+<dialog id="job-dialog">
+  <article>
+    <header>
+      <button aria-label="Close" rel="prev" class="close-dialog"></button>
+      <strong>Run Spark job</strong> <span id="job-dataset-name" class="muted"></span>
+    </header>
+    <form id="job-form">
+      <input type="hidden" name="dataset_id">
+      <fieldset>
+        <legend>Tasks</legend>
+        {% for key, label in task_labels.items() %}
+        <label><input type="checkbox" name="tasks" value="{{ key }}" checked> {{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      <div class="grid">
+        <label>Target column (supervised)
+          <select name="target"><option value="">Auto-detect</option></select>
+        </label>
+        <label>K-Means clusters (k)
+          <input type="number" name="k" min="2" max="20" value="5">
+        </label>
+      </div>
+      <div class="grid">
+        <label>Group-by columns (comma separated, optional)
+          <input type="text" name="group_by" list="columns-list" placeholder="auto">
+          <datalist id="columns-list"></datalist>
+        </label>
+        <label>Sample fraction
+          <input type="number" name="sample_fraction" min="0.01" max="1" step="0.01" value="1">
+        </label>
+      </div>
+      <div class="grid">
+        <label>Random forest trees
+          <input type="number" name="num_trees" min="5" max="200" value="30">
+        </label>
+        <div>
+          <label><input type="checkbox" name="elbow"> K-Means elbow analysis (k = 2…8)</label>
+          <label><input type="checkbox" name="save_model"> Save trained model</label>
+        </div>
+      </div>
+      <div id="job-error" class="result"></div>
+      <button type="submit">Submit job</button>
+    </form>
+  </article>
+</dialog>
+{% endblock %}
