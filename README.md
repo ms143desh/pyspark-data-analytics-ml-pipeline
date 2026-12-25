@@ -9,7 +9,7 @@ The outputs include dataset metrics, a cleaned dataset, MLlib models (supervised
 | **Live app** | `https://<cloud-run-url>` *(fill in after `make deploy`)* |
 | **Stack (cloud)** | PySpark 3.5 / MLlib on Dataproc 2.2 · Cloud Storage · FastAPI on Cloud Run · Firestore · Chart.js |
 | **Stack (free / open source)** | Apache Spark standalone cluster · SeaweedFS (S3-compatible) · PostgreSQL · same app. One `docker compose up` |
-| **Docs** | [Architecture](docs/ARCHITECTURE.md) · [Benchmark results](docs/benchmark_results.md) · [Build plan](PROJECT_PLAN.md) |
+| **Docs** | [Architecture](docs/ARCHITECTURE.md) · [Benchmark results](docs/benchmark_results.md) · [Manual testing & demo guide](Manual_Testing.md) · [Build plan](PROJECT_PLAN.md) |
 
 ![Job detail](docs/screenshots/job_detail.png)
 

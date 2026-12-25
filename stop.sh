@@ -2,7 +2,7 @@
 # Stop SparkPulse (open-source Docker stack: app, Spark master/workers, SeaweedFS, PostgreSQL).
 #
 # Usage: ./stop.sh [--purge] [--yes]
-#   --purge  also delete the data volumes (uploaded datasets, job outputs, benchmark results, job history)
+#   --purge  also delete the data volumes (uploaded datasets, job outputs, benchmark results, job history, driver logs)
 #   --yes    do not ask for confirmation when purging
 set -euo pipefail
 cd "$(dirname "$0")"
