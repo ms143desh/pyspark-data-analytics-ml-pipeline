@@ -21,7 +21,9 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
 - Lint/format: `make lint`, `make format` (ruff, line length 120)
 - Run app locally: `make run-local` → http://localhost:8000
 - Cloud: `make gcp-setup cluster upload-code upload-data smoke deploy`; benchmark: `make bench-data benchmark analyze`
-- OSS stack: `make oss-up`, `make oss-scale OSS_WORKERS=4`, `make benchmark-oss`, `make oss-down` (ARGS=-v wipes data)
+- OSS stack: `./start.sh [--no-build] [--workers N] [--demo] [--logs]`, `./stop.sh [--purge --yes]`
+  (start.sh checks ports 8000/8080/8333/4040 first; override with APP_PORT/SPARK_UI_PORT/S3_PORT/SPARK_APP_UI_PORT).
+  Make wrappers: `make oss-up`, `make oss-scale OSS_WORKERS=4`, `make benchmark-oss`, `make oss-down`
 - Docker Desktop here has 8 GB: keep 8 workers x executor memory small (benchmark default 512m).
 - Local benchmark pipeline check: `make benchmark-local` then `make analyze RUN=benchmark/results/raw/local`
 

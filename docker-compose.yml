@@ -94,7 +94,7 @@ services:
       APP_ACCESS_TOKEN: ${APP_ACCESS_TOKEN:-}
     ports:
       - "${APP_PORT:-8000}:8000"
-      - "4040:4040"
+      - "${SPARK_APP_UI_PORT:-4040}:4040"
     depends_on:
       postgres:
         condition: service_healthy

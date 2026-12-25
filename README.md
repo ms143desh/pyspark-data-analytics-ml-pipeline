@@ -53,6 +53,16 @@ The Spark code (`spark_jobs/`), the UI and the API are the same in every mode. O
 ## Free open-source stack (Docker)
 
 ```bash
+./start.sh                       # build + start everything, wait until healthy, print all URLs
+./start.sh --demo                # ...and run a full pipeline job on the bundled taxi sample
+./start.sh --no-build --workers 4   # restart / rescale without rebuilding
+APP_PORT=8010 ./start.sh         # other ports if 8000/8080/8333/4040 are taken (checked before starting)
+./stop.sh                        # stop (data kept)   ·   ./stop.sh --purge  also deletes datasets/outputs/history
+```
+
+Equivalent make targets:
+
+```bash
 make oss-up                      # builds one image; starts SeaweedFS, PostgreSQL, Spark master + 2 workers, app
 open http://localhost:8000       # app  ·  http://localhost:8080 Spark master UI  ·  :8333 S3 endpoint
 make oss-scale OSS_WORKERS=4     # scale Spark workers
