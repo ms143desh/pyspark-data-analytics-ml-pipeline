@@ -14,7 +14,6 @@ setup:            ## create venv and install dependencies
 
 sample-data:      ## regenerate data/sample datasets
 	$(PY) scripts/make_sample_data.py
-	$(PY) -c "import pandas as pd; pd.read_csv('data/sample/customer_churn.csv').to_parquet('data/sample/customer_churn.parquet', index=False)"
 
 test:             ## full test suite (includes local Spark end-to-end tests)
 	$(PY) -m pytest -q
@@ -51,7 +50,7 @@ oss-down:         ## stop the stack (ARGS=--purge also deletes data volumes)
 	./stop.sh $(ARGS)
 
 benchmark-oss:    ## benchmark on 1/2/4/8 Spark standalone workers (Docker) + analysis + publish to UI
-	$(PY) scripts/make_sample_data.py --out data/bench --taxi-rows 500000 --churn-rows 10
+	$(PY) scripts/make_sample_data.py --out data/bench --taxi-rows 500000 --churn-rows 10 --no-domains
 	mv data/bench/sample_taxi.csv data/bench/taxi_500k.csv
 	$(PY) benchmark/run_benchmark.py --mode standalone --upload-input data/bench/taxi_500k.csv --run-id oss-$${RUN_ID:-latest}
 	$(PY) benchmark/analyze.py --input s3a://sparkpulse/benchmarks/oss-$${RUN_ID:-latest} \
@@ -89,7 +88,7 @@ benchmark:        ## Dataproc benchmark on 1/2/4/8 nodes (MODE=clusters|executor
 	  --input gs://$$BUCKET/bench/taxi --format parquet --run-id $${RUN_ID:-$$(date +%Y%m%d-%H%M%S)}
 
 benchmark-local:  ## local[n] benchmark on a generated 1M-row dataset (pipeline check)
-	$(PY) scripts/make_sample_data.py --out data/bench --taxi-rows 1000000 --churn-rows 10
+	$(PY) scripts/make_sample_data.py --out data/bench --taxi-rows 1000000 --churn-rows 10 --no-domains
 	$(PY) benchmark/run_benchmark.py --mode local --input data/bench/sample_taxi.csv --run-id local
 
 analyze:          ## RUN=gs://bucket/benchmarks/<id> or local folder

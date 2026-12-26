@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from spark_jobs.schema_utils import is_taxi_dataset, low_cardinality_strings, numeric_columns
+from spark_jobs.schema_utils import is_taxi_dataset, low_cardinality_strings, numeric_columns, string_columns
 
 TAXI_FEATURES = [
     "trip_distance",
@@ -20,6 +20,27 @@ TAXI_FEATURES = [
     "payment_type",
 ]
 ID_HINTS = ("id", "uuid", "index")
+# typical label names across domains, in priority order (exact match first, then substring)
+TARGET_HINTS = (
+    "target",
+    "label",
+    "outcome",
+    "class",
+    "y",
+    "churn",
+    "attrition",
+    "default",
+    "fraud",
+    "failure",
+    "readmit",
+    "revenue",
+    "sales",
+    "price",
+    "yield",
+    "kwh",
+    "consumption",
+    "income",
+)
 
 
 @dataclass
@@ -71,9 +92,24 @@ def choose_default_target(df: DataFrame) -> str | None:
     """Pick a sensible target when the user doesn't specify one."""
     if "fare_amount" in df.columns:
         return "fare_amount"
-    for candidate in ("target", "label", "y", "class", "income", "churn", "price", "outcome"):
-        for c in df.columns:
-            if c.lower() == candidate:
+    candidates = [c for c in df.columns if not _looks_like_id(c)]
+    for hint in TARGET_HINTS:  # exact names first ...
+        for c in candidates:
+            if c.lower() == hint:
                 return c
+    for hint in TARGET_HINTS:  # ... then names containing a hint (e.g. "defaulted", "energy_kwh")
+        if len(hint) < 3:
+            continue
+        for c in candidates:
+            if hint in c.lower():
+                return c
+    # datasets usually put the label last: use it if it is numeric or a low-cardinality text label
+    last = next((c for c in reversed(df.columns) if not _looks_like_id(c)), None)
+    if last in numeric_columns(df):
+        return last
+    if last in string_columns(df):
+        distinct = df.select(last).distinct().limit(21).count()
+        if 2 <= distinct <= 20:
+            return last
     numeric = [c for c in numeric_columns(df) if not _looks_like_id(c)]
     return numeric[-1] if numeric else None

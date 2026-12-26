@@ -75,7 +75,7 @@ It runs in two ways, chosen by environment variables:
   - `start.sh` / `stop.sh` with port-conflict checks.
   - Health endpoint and optional access token.
   - Least-privilege GCP IAM.
-  - 150 automated tests, plus a manual test and demo guide.
+  - 192 automated tests, plus a manual test and demo guide.
 
 ## Requirements coverage
 
@@ -193,7 +193,7 @@ Prerequisites: Python 3.11, Java 17 (`brew install openjdk@17`), [uv](https://gi
 
 ```bash
 make setup          # .venv + all dependencies (requirements-dev.txt)
-make test           # 150 tests, ~3-4 min (starts local Spark)
+make test           # 192 tests, ~4 min (starts local Spark)
 make run-local      # http://localhost:8000: BACKEND=local (filesystem storage, local Spark, JSON store)
 make run-local-oss  # same, but with the spark-submit runner on local[*] and a SQLite store
 ```
@@ -271,13 +271,28 @@ Invalid combinations are rejected at startup, e.g. `RUNNER_BACKEND=dataproc` wit
 | **Job detail** `/jobs/<id>` | Live status and timeline, cancel, error box. Then sections: Overview (task timings), Profile, Cleaning, Supervised, K-Means, Feature analysis, Aggregations. Plus **Output files** with download links, and **Live Spark UI** / **History: jobs & stages / executors** links |
 | **Benchmarks** `/benchmarks` | Benchmark table + charts for average time, speedup (vs ideal) and efficiency |
 
-**Sample datasets** (`data/sample/`, also offered in the UI):
+**Sample datasets**: 12 files from 9 industries in all supported formats (`data/sample/`, also offered as
+one-click buttons in the UI):
 
-| File | Rows × cols | Built-in issues | Use |
-|---|---|---|---|
-| `sample_taxi.csv` | 3,075 × 18 | 75 duplicates, 384 missing cells, negative fares, zero distances | Regression on `fare_amount`, taxi KPIs |
-| `customer_churn.csv` / `.parquet` | 1,530 × 9 | 30 duplicates, 99 missing cells | Binary classification on `churn` |
-| `customer_churn.json` | 500 × 9 | JSON lines | JSON ingestion |
+| File | Industry | Format | Rows × cols | Auto target → task | Typical result | Data-quality issues |
+|---|---|---|---|---|---|---|
+| `sample_taxi.csv` | Transport (NYC-taxi-like) | CSV | 3,075 × 18 | `fare_amount` → regression | R² ≈ 0.94 | 75 duplicates, 384 missing cells, negative fares, zero distances (taxi cleaning rules) |
+| `customer_churn.csv` / `.parquet` | Telecom | CSV / Parquet | 1,530 × 9 | `churn` (yes/no) → classification | AUC ≈ 0.80 | 30 duplicates, 99 missing cells |
+| `customer_churn.json` | Telecom | JSON lines | 500 × 9 | `churn` → classification | | JSON-lines ingestion |
+| `retail_sales.csv` | Retail / e-commerce | CSV | 4,080 × 12 | `revenue` → regression | R² ≈ 0.90 | 80 duplicates, 326 missing, bulk-order outliers, high-cardinality `order_date` |
+| `hospital_readmissions.csv` | Healthcare | CSV | 3,045 × 12 | `readmitted` (yes/no) → classification | AUC ≈ 0.73 | 45 duplicates, 307 missing (e.g. `hba1c_result`) |
+| `loan_applications.csv` | Finance / credit risk | CSV | 4,040 × 12 | `defaulted` (0/1) → classification | AUC ≈ 0.78 | 40 duplicates, 360 missing, negative incomes (entry errors) |
+| `house_prices.csv` | Real estate | CSV | 2,550 × 12 | `price` → regression | R² ≈ 0.92 | 50 duplicates, 1,423 missing (`lot_size_sqft` empty for apartments/townhouses) |
+| `employee_attrition.csv` | HR / people analytics | CSV | 2,030 × 12 | `attrition` (yes/no) → classification | AUC ≈ 0.76 | 30 duplicates, 122 missing |
+| `energy_consumption.json` | Energy / utilities | JSON lines | 5,050 × 12 | `energy_kwh` → regression | R² ≈ 0.89 | 50 duplicates, 454 missing, zero-reading meter glitches |
+| `crop_yield.json` | Agriculture | JSON array | 1,827 × 11 | `yield_t_ha` → regression | R² ≈ 0.89 | 27 duplicates, 109 missing |
+| `machine_sensors.parquet` | Manufacturing / IoT | Parquet | 5,050 × 11 | `machine_failure` (0/1) → classification | AUC ≈ 0.85 | 50 duplicates, 251 missing sensor readings |
+
+All datasets are synthetic and deterministic, with no real people or companies. Regenerate them with
+`make sample-data` (generators in `scripts/make_sample_data.py` and `scripts/domain_datasets.py`). When no target is
+chosen, the job picks a typical label name (`churn`, `default…`, `failure`, `readmit…`, `price`, `revenue`, `yield`,
+`kwh`, …), otherwise the last column. Problem type follows: text or ≤ 10 integer classes → classification, else
+regression. Typical results come from local runs; values vary slightly by environment.
 
 Edge-case files for testing (invalid CSV/JSON/Parquet, all-null data, a single numeric column, a JSON array) are in
 `data/manual_tests/`. The [manual testing guide](Manual_Testing.md) lists the expected result for each.
@@ -391,7 +406,7 @@ make analyze RUN=gs://$BUCKET/benchmarks/<run_id> UPLOAD=gs://$BUCKET/benchmarks
 ## Testing
 
 ```bash
-make test        # 150 tests (1 PostgreSQL test runs only when TEST_POSTGRES_URL is set)
+make test        # 192 tests (1 PostgreSQL test runs only when TEST_POSTGRES_URL is set)
 make test-fast   # skip the slow full-stack tests
 make lint        # ruff (also: make format)
 ```
@@ -404,6 +419,7 @@ make lint        # ruff (also: make format)
 | `test_gcp_adapters` | Dataproc job spec, state mapping and timestamps; GCS signed URLs; Firestore (mocked clients) |
 | `test_oss_backends` | Env presets and overrides; S3 storage + presigned upload/download (moto S3 server); SQL store; Spark conf secrecy; event-log config; a real `spark-submit` job through the API |
 | `test_e2e_local` | HTTP upload → validate → submit → real Spark subprocess → queued/running/completed → download; Spark-side failure shown as failed |
+| `test_sample_datasets` | Every bundled sample: in sync with its generator, deterministic, has nulls and duplicates, passes upload validation, gets the expected auto-target and problem type in Spark |
 | `test_benchmark` | Speedup/efficiency maths, chart/table outputs, command plans for all modes, S3 result loading |
 
 Manual and demo testing: **[Manual_Testing.md](Manual_Testing.md)** contains a 15-minute demo script and about 75 test cases
@@ -429,9 +445,10 @@ with expected values.
 │   ├── io_utils.py, timing.py
 │   └── prepare_data.py       builds a schema-consistent NYC taxi benchmark dataset
 ├── benchmark/                run_benchmark.py, analyze.py, results/
-├── scripts/                  GCP setup, cluster, upload code/data, smoke test, deploy, teardown, sample data
-├── tests/                    pytest suite (150 tests)
-├── data/sample/              demo datasets       data/manual_tests/  edge-case files
+├── scripts/                  GCP setup, cluster, upload code/data, smoke test, deploy, teardown,
+│                             sample data generators (make_sample_data.py, domain_datasets.py)
+├── tests/                    pytest suite (186 tests)
+├── data/sample/              12 demo datasets (9 industries)   data/manual_tests/  edge-case files
 ├── docs/                     ARCHITECTURE.md, benchmark_results.md, screenshots/
 ├── Dockerfile                slim web-app image (Cloud Run)
 ├── Dockerfile.oss            app + Spark master/worker/history image (Python 3.11, Java 17, PySpark, hadoop-aws)

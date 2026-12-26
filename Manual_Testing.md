@@ -70,14 +70,26 @@ After this the dashboard shows **0** datasets and **0** jobs. The bundled sample
 ## 2. Test data
 
 ### 2.1 Bundled samples (one-click in the UI: *Upload dataset → "Or use a sample dataset"*)
-| File | Rows | Columns | Built-in data-quality issues | Typical use |
-|---|---:|---:|---|---|
-| `sample_taxi.csv` | 3,075 | 18 | 75 duplicate rows, 384 missing cells (passenger_count, RatecodeID, congestion_surcharge, fare_amount), negative fares, zero distances | **Main demo**: regression on `fare_amount`, taxi KPIs |
-| `customer_churn.csv` | 1,530 | 9 | 30 duplicates, 99 missing cells | Classification on `churn` (yes/no) |
-| `customer_churn.json` | 500 | 9 | JSON lines version | JSON ingestion |
-| `customer_churn.parquet` | 1,530 | 9 | Parquet version | Parquet ingestion |
+12 synthetic, deterministic datasets from 9 industries. With *Target = Auto-detect* the job picks the target shown.
+Cleaning removes exactly the listed duplicates (rows after cleaning = rows − duplicates, except taxi, which also
+filters invalid trips).
 
-The same files are in `data/sample/` if you want to upload them from disk.
+| File | Industry | Format | Rows × cols | Auto target → task | Typical result | Data-quality issues |
+|---|---|---|---|---|---|---|
+| `sample_taxi.csv` | Transport (NYC-taxi-like) | CSV | 3,075 × 18 | `fare_amount` → regression | R² ≈ 0.94 | 75 duplicates, 384 missing cells, negative fares, zero distances (taxi cleaning rules) |
+| `customer_churn.csv` / `.parquet` | Telecom | CSV / Parquet | 1,530 × 9 | `churn` (yes/no) → classification | AUC ≈ 0.80 | 30 duplicates, 99 missing cells |
+| `customer_churn.json` | Telecom | JSON lines | 500 × 9 | `churn` → classification | | JSON-lines ingestion |
+| `retail_sales.csv` | Retail / e-commerce | CSV | 4,080 × 12 | `revenue` → regression | R² ≈ 0.90 | 80 duplicates, 326 missing, bulk-order outliers, high-cardinality `order_date` |
+| `hospital_readmissions.csv` | Healthcare | CSV | 3,045 × 12 | `readmitted` (yes/no) → classification | AUC ≈ 0.73 | 45 duplicates, 307 missing (e.g. `hba1c_result`) |
+| `loan_applications.csv` | Finance / credit risk | CSV | 4,040 × 12 | `defaulted` (0/1) → classification | AUC ≈ 0.78 | 40 duplicates, 360 missing, negative incomes (entry errors) |
+| `house_prices.csv` | Real estate | CSV | 2,550 × 12 | `price` → regression | R² ≈ 0.92 | 50 duplicates, 1,423 missing (`lot_size_sqft` empty for apartments/townhouses) |
+| `employee_attrition.csv` | HR / people analytics | CSV | 2,030 × 12 | `attrition` (yes/no) → classification | AUC ≈ 0.76 | 30 duplicates, 122 missing |
+| `energy_consumption.json` | Energy / utilities | JSON lines | 5,050 × 12 | `energy_kwh` → regression | R² ≈ 0.89 | 50 duplicates, 454 missing, zero-reading meter glitches |
+| `crop_yield.json` | Agriculture | JSON array | 1,827 × 11 | `yield_t_ha` → regression | R² ≈ 0.89 | 27 duplicates, 109 missing |
+| `machine_sensors.parquet` | Manufacturing / IoT | Parquet | 5,050 × 11 | `machine_failure` (0/1) → classification | AUC ≈ 0.85 | 50 duplicates, 251 missing sensor readings |
+
+The same files are in `data/sample/` if you want to upload them from disk instead.
+
 
 ### 2.2 Negative and edge-case files (`data/manual_tests/`)
 | File | Expected result |
@@ -108,6 +120,7 @@ The same files are in `data/sample/` if you want to upload them from disk.
 | 8 | 1 min | Outputs in cloud storage | **Output files** card → download `aggregation/by_hour.csv` and `supervised/metrics.json`; show `cleaned/` Parquet folder URI `s3a://sparkpulse/outputs/<id>/cleaned` | Req 3, 4 |
 | 9 | 1 min | Failure handling | Upload `data/manual_tests/all_nulls.csv` → Run job → status **Failed** with error *All columns are null* | Req 4 |
 | 10 | 1 min | History | Jobs page → filter chips **Completed / Failed** → durations and timestamps | Req 4 |
+| 10b | 1 min | Other industries (optional) | Run `machine_sensors.parquet` (manufacturing, classification) or `house_prices.csv` (real estate, regression) with *Auto-detect* to show the same pipeline adapting to a different domain, format and problem type | Req 1–3 |
 | 11 | 1 min | Performance evaluation | Benchmarks page → table (avg time, speedup, efficiency) + 3 charts. Explain the method: 1/2/4/8 nodes, 1 warm-up + 3 runs, S(n)=T(1)/T(n), E(n)=S(n)/n | Req 5 |
 
 **Before the demo:**
@@ -186,6 +199,9 @@ Run a full job on **sample_taxi.csv** (all tasks, defaults). Open the job page.
 | ML-12 | Task subset | Run with only *Profiling* + *Aggregations* ticked | Only those sections appear. Faster run |
 | ML-13 | Save model | Tick **Save trained model** | Output files include folder `supervised/model/` |
 | ML-14 | Sample fraction | Sample fraction 0.5 on taxi | Input rows ≈ 1,500 |
+| ML-16 | Multi-industry samples (auto target) | For each sample in §2.1, register it and run all tasks with *Target = Auto-detect* | The job **Completes** with all 6 tasks *Completed*. The supervised section shows the auto target and task type from §2.1, with metrics near the *Typical result*. Rows after cleaning = rows − duplicates. Aggregations group by the dataset's categorical columns (e.g. `by_crop`, `by_department`, `by_machine_type`) |
+| ML-17 | Formats across industries | Run `energy_consumption.json` (JSON lines), `crop_yield.json` (JSON array) and `machine_sensors.parquet` | All three ingest and complete. The Parquet file shows *schema at runtime* on the Datasets page |
+| ML-18 | Domain insight sanity | Check *Feature importance* | Loans: `credit_score`, `debt_to_income`, `interest_rate` on top. Machines: `tool_wear_min`, `vibration_mm_s`. Houses: `city`, `sqft`. Crops: `crop`, `rainfall_mm`, `irrigated` |
 | ML-15 | Outputs in storage | Output files card | Contains `summary.json`, `profile.json`, `cleaning_report.json`, `timings.json`, `supervised/metrics.json`, `supervised/predictions_sample.csv`, `supervised/feature_importance.csv`, `kmeans/metrics.json`, `kmeans/cluster_sizes.csv`, `kmeans/cluster_profiles.csv`, `features/correlations.json`, `features/correlation_matrix.csv`, `aggregation/*.csv`, `aggregation/results.json`, `cleaned/` |
 
 ### 4.5 Requirement 4: Job monitoring & UI (JOB)

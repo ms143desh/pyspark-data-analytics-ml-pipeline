@@ -1,6 +1,9 @@
 """Generate small deterministic sample datasets (with nulls, duplicates and invalid rows) for demos/tests.
 
-Usage: python scripts/make_sample_data.py [--out data/sample] [--taxi-rows 3000] [--churn-rows 1500]
+Datasets: NYC-taxi-like trips, customer churn, plus multi-industry samples from scripts/domain_datasets.py
+(retail, healthcare, finance, real estate, HR, energy, agriculture, manufacturing).
+
+Usage: python scripts/make_sample_data.py [--out data/sample] [--taxi-rows 3000] [--churn-rows 1500] [--no-domains]
 """
 
 import argparse
@@ -8,8 +11,12 @@ import csv
 import json
 import math
 import random
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from domain_datasets import DATASETS  # noqa: E402
 
 TAXI_COLUMNS = [
     "VendorID",
@@ -132,12 +139,38 @@ def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
         w.writerows(rows)
 
 
+def write_parquet(path: Path, rows: list[dict]) -> bool:
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError:
+        print(f"skipping {path.name}: pyarrow not installed")
+        return False
+    pq.write_table(pa.Table.from_pylist(rows), path)
+    return True
+
+
+def write_dataset(path: Path, rows: list[dict], columns: list[str], fmt: str) -> None:
+    if fmt == "csv":
+        write_csv(path, rows, columns)
+    elif fmt == "jsonl":
+        with path.open("w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows)
+    elif fmt == "json-array":
+        path.write_text(json.dumps(rows, indent=1))
+    elif fmt == "parquet":
+        write_parquet(path, rows)
+    else:
+        raise ValueError(fmt)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data/sample")
     ap.add_argument("--taxi-rows", type=int, default=3000)
     ap.add_argument("--churn-rows", type=int, default=1500)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--no-domains", action="store_true", help="only taxi + churn (used for benchmark data)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -150,6 +183,13 @@ def main() -> None:
         for r in churn[:500]:
             f.write(json.dumps(r) + "\n")
     print(f"wrote {len(taxi)} taxi rows and {len(churn)} churn rows to {out}")
+    if args.no_domains:
+        return
+    write_parquet(out / "customer_churn.parquet", churn)
+    for name, (generator, fmt) in DATASETS.items():
+        rows, columns = generator(seed=args.seed)
+        write_dataset(out / name, rows, columns, fmt)
+        print(f"wrote {name}: {len(rows)} rows x {len(columns)} columns ({fmt})")
 
 
 if __name__ == "__main__":

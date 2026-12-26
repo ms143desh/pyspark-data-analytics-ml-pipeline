@@ -48,6 +48,18 @@ def test_select_features_skips_ids_and_constants(spark):
     assert select_features(df, target="y").numeric == ["f"]
 
 
+def test_choose_default_target_rules(spark):
+    # substring hint beats column order (JSON columns come back sorted alphabetically)
+    df = spark.createDataFrame([(1.0, 2.0, "yes")], "energy_kwh double, floor_area double, solar string")
+    assert choose_default_target(df) == "energy_kwh"
+    # no hint: last column if it's a low-cardinality label, ids are ignored
+    df = spark.createDataFrame([(1.0, "a", "x1"), (2.0, "b", "x2")], "f double, status string, record_id string")
+    assert choose_default_target(df) == "status"
+    # no hint, last column high-cardinality text -> last numeric column
+    rows = [(float(i), i * 2, f"name{i}") for i in range(30)]
+    assert choose_default_target(spark.createDataFrame(rows, "a double, b int, name string")) == "b"
+
+
 def test_choose_default_target(spark):
     assert choose_default_target(spark.createDataFrame([(1.0, 2.0)], "fare_amount double, x double")) == "fare_amount"
     assert choose_default_target(spark.createDataFrame([(1.0, "y")], "x double, Churn string")) == "Churn"

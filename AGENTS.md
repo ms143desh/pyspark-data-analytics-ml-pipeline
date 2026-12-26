@@ -17,7 +17,7 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
 - Config via env vars / `.env` (see `.env.example`); never commit `.env` or keys.
 
 ## Commands
-- Tests: `make test` (~150 tests, ~3-4 min; Postgres test runs only with TEST_POSTGRES_URL) or `make test-fast` (skip slow full-stack tests)
+- Tests: `make test` (~190 tests, ~4 min; Postgres test runs only with TEST_POSTGRES_URL) or `make test-fast` (skip slow full-stack tests)
 - Lint/format: `make lint`, `make format` (ruff, line length 120)
 - Run app locally: `make run-local` → http://localhost:8000
 - Cloud: `make gcp-setup cluster upload-code upload-data smoke deploy`; benchmark: `make bench-data benchmark analyze`
@@ -30,6 +30,12 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
   Make wrappers: `make oss-up`, `make oss-scale OSS_WORKERS=4`, `make benchmark-oss`, `make oss-down`
 - Docker Desktop here has 8 GB: keep 8 workers x executor memory small (benchmark default 512m).
 - Local benchmark pipeline check: `make benchmark-local` then `make analyze RUN=benchmark/results/raw/local`
+
+## Sample data
+- `data/sample/`: 12 synthetic datasets (taxi, churn + 8 industries from `scripts/domain_datasets.py`, each with its
+  own seeded RNG). After changing a generator run `make sample-data`; `tests/test_sample_datasets.py` fails if files
+  drift from the generators. Expected auto-targets live in that test (`EXPECTED`); `choose_default_target` uses
+  `TARGET_HINTS` (exact, then substring), then the last column if it is a label.
 
 ## Conventions
 - PySpark: `from pyspark.sql import functions as F`; no `toPandas()`; cache the cleaned DataFrame; seed=42.
