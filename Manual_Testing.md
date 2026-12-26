@@ -19,7 +19,7 @@ code as the Google Cloud deployment. Section 9 lists what differs on GCP.
 | Item | Requirement |
 |---|---|
 | Docker Desktop | running, about 6 GB RAM free for Docker (Settings → Resources) |
-| Ports | 8000 (app), 8080 (Spark master UI), 8333 (S3 storage), 4040 (Spark job UI) free. `start.sh` checks these first |
+| Ports | 8000 (app), 8080 (Spark master UI), 8333 (S3 API), 8888 (storage file browser), 4040 (Spark job UI) free. `start.sh` checks these first |
 | Browser | Chrome, Edge, Firefox or Safari (current versions) |
 | Optional | Python 3.11 venv (`make setup`) for the API/curl checks and the benchmark scripts |
 
@@ -38,7 +38,8 @@ On success `start.sh` prints:
   API docs       : http://localhost:8000/docs
   Spark master UI: http://localhost:8080   (workers alive: 2/2)
   Spark job UI   : http://localhost:4040   (only while a job runs)
-  S3 endpoint    : http://localhost:8333   (bucket: sparkpulse)
+  Storage files  : http://localhost:8888/buckets/sparkpulse/   (file browser, this machine only)
+  S3 API         : http://localhost:8333   (signed requests only, a plain browser visit shows AccessDenied)
 ```
 
 ### 1.3 Clean state before a formal test run or demo
@@ -59,6 +60,8 @@ After this the dashboard shows **0** datasets and **0** jobs. The bundled sample
 | Health | http://localhost:8000/healthz |
 | Spark master UI | http://localhost:8080 |
 | Spark application UI (running job) | http://localhost:4040 |
+| Storage file browser (uploads, outputs, benchmarks) | http://localhost:8888/buckets/sparkpulse/ (this machine only) |
+| S3 API endpoint | http://localhost:8333 (for signed requests only: opening it in a browser shows **AccessDenied**, which is expected) |
 
 ---
 
@@ -141,7 +144,8 @@ Record results in the log template in §10. "UI" steps happen in the browser. "A
 | ING-07 | Bad CSV structure | Upload `one_column.csv`, then `semicolon_delimited.csv` | Each is listed on Datasets with status **Invalid** and its error message. No *Run job* button (only *Re-validate*) |
 | ING-08 | Bad JSON | Upload `broken.json` | Invalid: *Invalid JSON: Expecting ',' delimiter (line 1)* |
 | ING-09 | Fake Parquet | Upload `fake.parquet` | Invalid: *Not a valid Parquet file (missing PAR1 magic bytes)* |
-| ING-10 | Stored in object storage | After ING-01, look at the dataset URI on the Datasets page | `s3a://sparkpulse/raw/<dataset_id>/customer_churn.csv` (on GCP: `gs://<bucket>/raw/...`) |
+| ING-10 | Stored in object storage | After ING-01, look at the dataset URI on the Datasets page, then open http://localhost:8888/buckets/sparkpulse/raw/ | URI `s3a://sparkpulse/raw/<dataset_id>/customer_churn.csv` (on GCP: `gs://<bucket>/raw/...`). The file browser shows the folder `<dataset_id>/` containing the file |
+| ING-13 | Storage is private | Open http://localhost:8333/ and http://localhost:8333/sparkpulse/samples/sample_taxi.csv in a browser | Both return XML `AccessDenied` (403): the bucket only accepts signed requests. The app's upload/download links work because they are presigned |
 | ING-11 | Filename sanitizing | Rename a copy of the churn CSV to `My Data (1).csv` and upload it | Stored as `My_Data_1.csv` |
 | ING-12 | Spark-side validation | Upload `all_nulls.csv` → Run job (any tasks) | Upload says valid. The job ends **Failed**: *DataValidationError: All columns are null* |
 
@@ -193,7 +197,7 @@ Run a full job on **sample_taxi.csv** (all tasks, defaults). Open the job page.
 | JOB-07 | Auto refresh | Keep the Jobs page open while a job runs | Status changes without reloading (5 s polling) |
 | JOB-08 | Dashboard KPIs | Dashboard | Datasets / Jobs / Queued / Running / Completed / Failed counters match the Jobs page. *Recent jobs* shows the latest 5 |
 | JOB-09 | Download | Job page → Output files → **Download** on `aggregation/by_hour.csv` | The browser downloads `by_hour.csv`. First line: `pickup_hour,trips,avg_fare,avg_distance,avg_duration_min,revenue,avg_tip_pct` |
-| JOB-10 | Folder outputs | Output files | `cleaned/` shows total size, *N files* and its `s3a://` URI (no direct download: it's a Parquet dataset) |
+| JOB-10 | Folder outputs | Output files | `cleaned/` shows total size, *N files* and its `s3a://` URI (no direct download: it's a Parquet dataset). Browse the part files at http://localhost:8888/buckets/sparkpulse/outputs/&lt;job_id&gt;/cleaned/ |
 | JOB-11 | Deep link | Copy a job URL, open it in a new tab | Same page and data |
 | JOB-12 | Unknown job | http://localhost:8000/jobs/doesnotexist | 404 *Job not found* |
 | JOB-13 | Spark UI integration | While a job runs: http://localhost:4040 | Spark application UI with jobs/stages/executors. The master UI (:8080) lists the app `sparkpulse-pipeline-<job_id>` |
@@ -240,7 +244,8 @@ docker compose logs spark-worker | tail -50           # executors
 docker compose exec postgres psql -U sparkpulse -c \
   "select kind, id, created_at, data::json->>'status' as status from sparkpulse_documents order by created_at desc limit 10;"
 
-# Files in the S3 bucket (needs the project venv: make setup)
+# Files in the S3 bucket: browse http://localhost:8888/buckets/sparkpulse/  (raw/, samples/, outputs/<job_id>/, benchmarks/)
+# or list them with boto3 (needs the project venv: make setup)
 .venv/bin/python - <<'EOF'
 import boto3
 s3 = boto3.client("s3", endpoint_url="http://localhost:8333", aws_access_key_id="sparkpulse",
@@ -321,6 +326,7 @@ curl -s -X PUT -H 'Content-Type: text/csv' --data-binary @$F "$URL" && curl -s -
 |---|---|
 | `start.sh`: *port 8000 … is used by …* | Another app (e.g. a different project) is using the port. Stop it, or use `APP_PORT=8010 ./start.sh` |
 | *Docker daemon is not running* | Start Docker Desktop |
+| http://localhost:8333 shows *AccessDenied* | Expected. That is the S3 **API**, which only accepts signed requests. To look at files, use the file browser at http://localhost:8888/buckets/sparkpulse/ |
 | Upload fails with *network/CORS error* | The S3 endpoint isn't reachable from the browser. Check that `http://localhost:8333` is up (`docker compose ps seaweedfs`). If you changed `S3_PORT`, restart with `./start.sh` so presigned URLs use the new port |
 | Job stuck in **Queued** | Another job is running (1 at a time by default). Wait, cancel it, or set `MAX_CONCURRENT_JOBS=2` |
 | Job **Failed** quickly | Open the job page error box. Full driver log: `docker compose exec app cat /srv/local_data/logs/<job_id>.log` |
