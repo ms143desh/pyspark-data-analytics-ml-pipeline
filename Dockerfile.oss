@@ -30,9 +30,10 @@ RUN curl -fsSL -o "${SPARK_HOME}/jars/hadoop-aws-${HADOOP_AWS_VERSION}.jar" \
 COPY app app
 COPY spark_jobs spark_jobs
 COPY data/sample data/sample
-RUN useradd --create-home --uid 1000 spark && mkdir -p /srv/local_data && chown -R spark /srv/local_data
+RUN useradd --create-home --uid 1000 spark && mkdir -p /srv/local_data /spark-events \
+ && chown -R spark /srv/local_data /spark-events
 USER spark
 
-EXPOSE 8000 7077 8080 4040
+EXPOSE 8000 7077 8080 4040 18080
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

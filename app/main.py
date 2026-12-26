@@ -285,6 +285,8 @@ def create_app(services: Services | None = None) -> FastAPI:
                 settings.runner, "local"
             ),
             "max_upload_mb": settings.max_upload_mb,
+            "spark_history_url": settings.spark_history_url,
+            "spark_live_ui_url": settings.spark_live_ui_url,
             "poll_interval_s": settings.poll_interval_s,
             "tasks": TASK_LABELS,
         }

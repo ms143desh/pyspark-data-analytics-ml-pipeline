@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     spark_conf: str = ""  # extra Spark conf, comma separated k=v
     spark_executor_memory: str = "1g"
     spark_driver_memory: str = "1g"
+    spark_event_log_dir: str = ""  # e.g. file:///spark-events or s3a://bucket/spark-events -> Spark History Server
+    # Browser links shown on job pages (optional)
+    spark_history_url: str = ""  # e.g. http://localhost:18080 (finished jobs: jobs/stages/executors)
+    spark_live_ui_url: str = ""  # e.g. http://localhost:4040 (only while a job runs)
 
     # SQL store (SQLite file or PostgreSQL)
     database_url: str = "sqlite:///./local_data/sparkpulse.db"

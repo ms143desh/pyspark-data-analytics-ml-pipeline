@@ -106,6 +106,7 @@ def run_pipeline(spark: SparkSession, args) -> dict:
         "started_at": now_iso(),
         "spark": {
             "version": spark.version,
+            "application_id": spark.sparkContext.applicationId,
             "default_parallelism": spark.sparkContext.defaultParallelism,
             "shuffle_partitions": configure_partitions(spark, args.shuffle_partitions),
         },
@@ -261,6 +262,7 @@ def run_benchmark(spark: SparkSession, args) -> dict:
     times = [timed() for _ in range(args.repeats)]
     result = {
         "task": args.benchmark_task,
+        "application_id": spark.sparkContext.applicationId,
         "config": args.config_label,
         "nodes": args.nodes,
         "rows": rows,
@@ -294,6 +296,7 @@ def main(argv: list[str] | None = None, spark: SparkSession | None = None) -> di
             "job_id": args.job_id,
             "status": "failed",
             "error": f"{type(exc).__name__}: {exc}",
+            "application_id": spark.sparkContext.applicationId,
             "traceback": traceback.format_exc(),
             "finished_at": now_iso(),
         }

@@ -313,6 +313,7 @@ const pages = {
         ["Finished", fmtDate(job.finished_at)], ["Duration", fmtDuration(job.duration_s)],
         ["Engine state", esc(job.external_state || "–")],
       ].map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
+      renderSparkLinks(job, summary);
       cancelBtn.hidden = TERMINAL.includes(job.status);
       $("#job-running").hidden = TERMINAL.includes(job.status);
       $("#job-error-box").innerHTML = job.error ? `<div class="error-box"><strong>Error:</strong> ${esc(job.error)}</div>` : "";
@@ -351,6 +352,26 @@ const pages = {
     chart("chart-eff", { type: "line", data: { labels, datasets: series("efficiency") }, options: { scales: { y: { min: 0, max: 1.1 } } } });
   },
 };
+
+// ---------- Spark UI links (live driver UI while running, History Server afterwards) ----------
+function renderSparkLinks(job, summary) {
+  const box = $("#spark-links");
+  if (!box) return;
+  const history = (document.body.dataset.historyUrl || "").replace(/\/$/, "");
+  const live = (document.body.dataset.liveUiUrl || "").replace(/\/$/, "");
+  const appId = summary?.spark?.application_id || summary?.application_id;
+  const links = [];
+  if (job.status === "running" && live) links.push(`<a href="${esc(live)}/jobs/" target="_blank" rel="noopener">Live Spark UI ↗</a>`);
+  if (history && appId) {
+    const base = `${history}/history/${encodeURIComponent(appId)}`;
+    links.push(`<a href="${esc(base)}/jobs/" target="_blank" rel="noopener">Spark jobs &amp; stages (history) ↗</a>`);
+    links.push(`<a href="${esc(base)}/executors/" target="_blank" rel="noopener">Executors (history) ↗</a>`);
+    links.push(`<small class="muted">application <code>${esc(appId)}</code></small>`);
+  } else if (history && TERMINAL.includes(job.status)) {
+    links.push(`<a href="${esc(history)}" target="_blank" rel="noopener">Spark History Server ↗</a>`);
+  }
+  box.innerHTML = links.join("");
+}
 
 // ---------- job summary rendering ----------
 function card(title, body, id = "") {

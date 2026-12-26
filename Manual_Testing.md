@@ -19,7 +19,7 @@ code as the Google Cloud deployment. Section 9 lists what differs on GCP.
 | Item | Requirement |
 |---|---|
 | Docker Desktop | running, about 6 GB RAM free for Docker (Settings → Resources) |
-| Ports | 8000 (app), 8080 (Spark master UI), 8333 (S3 API), 8888 (storage file browser), 4040 (Spark job UI) free. `start.sh` checks these first |
+| Ports | 8000 (app), 8080 (Spark master UI), 8333 (S3 API), 8888 (storage file browser), 4040 (Spark job UI), 18080 (Spark History Server) free. `start.sh` checks these first |
 | Browser | Chrome, Edge, Firefox or Safari (current versions) |
 | Optional | Python 3.11 venv (`make setup`) for the API/curl checks and the benchmark scripts |
 
@@ -37,7 +37,8 @@ On success `start.sh` prints:
   Web app        : http://localhost:8000
   API docs       : http://localhost:8000/docs
   Spark master UI: http://localhost:8080   (workers alive: 2/2)
-  Spark job UI   : http://localhost:4040   (only while a job runs)
+  Spark job UI   : http://localhost:4040   (live, only while a job runs)
+  Spark history  : http://localhost:18080  (finished jobs: jobs, stages, executors)
   Storage files  : http://localhost:8888/buckets/sparkpulse/   (file browser, this machine only)
   S3 API         : http://localhost:8333   (signed requests only, a plain browser visit shows AccessDenied)
 ```
@@ -59,7 +60,8 @@ After this the dashboard shows **0** datasets and **0** jobs. The bundled sample
 | Swagger / OpenAPI | http://localhost:8000/docs |
 | Health | http://localhost:8000/healthz |
 | Spark master UI | http://localhost:8080 |
-| Spark application UI (running job) | http://localhost:4040 |
+| Spark application UI (running job) | http://localhost:4040 (live, exists only while a job runs) |
+| Spark History Server (finished jobs: jobs, stages, SQL, **executors**) | http://localhost:18080 |
 | Storage file browser (uploads, outputs, benchmarks) | http://localhost:8888/buckets/sparkpulse/ (this machine only) |
 | S3 API endpoint | http://localhost:8333 (for signed requests only: opening it in a browser shows **AccessDenied**, which is expected) |
 
@@ -100,8 +102,9 @@ The same files are in `data/sample/` if you want to upload them from disk.
 | 3 | 2 min | Upload + validation | Dashboard → Choose file → `data/sample/customer_churn.csv` → **Upload & validate** → progress bar → *✔ valid (9 columns…)*. Then upload `data/manual_tests/broken.json` → red error | Req 1 |
 | 4 | 1 min | One-click sample | *Or use a sample dataset* → `sample_taxi.csv` → valid, 18 columns | Req 1 |
 | 5 | 1 min | Trigger a job | Click **Run a job →** (or Datasets → **Run job**) → keep all 6 tasks, target *Auto-detect*, k = 5, tick **K-Means elbow analysis** → **Submit job** | Req 4 |
-| 6 | 2 min | Live monitoring | The job page shows **Running** (pulsing badge); open http://localhost:4040 to show Spark stages/executors; open Jobs page → status updates every 5 s; the job finishes in about 1.5–2 min → **Completed** | Req 4 |
+| 6 | 2 min | Live monitoring | The job page shows **Running** (pulsing badge); click **Live Spark UI ↗** (http://localhost:4040) to show Spark stages/executors; open Jobs page → status updates every 5 s; the job finishes in about 1.5–2 min → **Completed** | Req 4 |
 | 7 | 3 min | Results walkthrough | Job page sections: **Overview** (task timings chart) → **1 · Dataset profile** (rows, columns, types, missing, distinct, min/max/mean/std/median) → **2 · Data cleaning** (5 steps with row counts) → **3 · Supervised learning** (RandomForest vs Linear Regression, R² ≈ 0.94–0.95, feature importance) → **4 · K-Means** (cluster sizes, elbow chart, profiles) → **5 · Feature analysis** (correlations with fare) → **6 · Aggregations** (trips by hour chart, payment types, top zones) | Req 2, 3 |
+| 7b | 1 min | Spark internals after the run | On the job page click **Executors (history) ↗** → Spark History Server shows that job's executors, tasks and shuffle, plus the Jobs/Stages tabs | Req 4 |
 | 8 | 1 min | Outputs in cloud storage | **Output files** card → download `aggregation/by_hour.csv` and `supervised/metrics.json`; show `cleaned/` Parquet folder URI `s3a://sparkpulse/outputs/<id>/cleaned` | Req 3, 4 |
 | 9 | 1 min | Failure handling | Upload `data/manual_tests/all_nulls.csv` → Run job → status **Failed** with error *All columns are null* | Req 4 |
 | 10 | 1 min | History | Jobs page → filter chips **Completed / Failed** → durations and timestamps | Req 4 |
@@ -201,6 +204,8 @@ Run a full job on **sample_taxi.csv** (all tasks, defaults). Open the job page.
 | JOB-11 | Deep link | Copy a job URL, open it in a new tab | Same page and data |
 | JOB-12 | Unknown job | http://localhost:8000/jobs/doesnotexist | 404 *Job not found* |
 | JOB-13 | Spark UI integration | While a job runs: http://localhost:4040 | Spark application UI with jobs/stages/executors. The master UI (:8080) lists the app `sparkpulse-pipeline-<job_id>` |
+| JOB-15 | Finished jobs in Spark History Server | After a job completes, click **Spark jobs & stages (history) ↗** / **Executors (history) ↗** on its page (or open http://localhost:18080) | The History Server lists the app `sparkpulse-pipeline-<job_id>` (id `app-…`, also shown on the job page). Jobs/Stages/SQL tabs show all Spark jobs as succeeded; the **Executors** tab shows the driver plus one executor per worker with task, input and shuffle totals, even though no job is running any more. Failed and cancelled jobs appear too (marked incomplete if the driver was killed) |
+| JOB-16 | Live vs history UI | While a job runs, click **Live Spark UI ↗** on its page; reload http://localhost:4040 after it finishes | During the run: the live Spark UI with active stages/executors. After the run: 4040 no longer responds (expected, the driver exited) and the page shows the history links instead |
 | JOB-14 | Restart during a run | Start a job → `./stop.sh` → `./start.sh --no-build` | The interrupted job is marked **Failed**: *Job state lost (server restart)*. Other history is intact |
 
 ### 4.6 Requirement 5: Performance evaluation (BENCH)
@@ -332,6 +337,8 @@ curl -s -X PUT -H 'Content-Type: text/csv' --data-binary @$F "$URL" && curl -s -
 | Job **Failed** quickly | Open the job page error box. Full driver log: `docker compose exec app cat /srv/local_data/logs/<job_id>.log` |
 | Spark UI shows 0 workers | `docker compose logs spark-worker`. Restart with `./start.sh --no-build --workers 2` |
 | Slow or OOM with many workers | Docker Desktop RAM is too low. Use ≤ 4 workers, or raise Docker memory |
+| http://localhost:4040 doesn't load | Normal when no job is running: the live UI belongs to the running driver. Finished jobs are at http://localhost:18080 |
+| A finished job is missing on :18080 | The History Server rescans every 5 s; refresh. Jobs that ran before the History Server was added have no event log |
 | Benchmarks page empty | No `benchmarks/summary.json` published yet (§6.1) |
 | Start from scratch | `./stop.sh --purge --yes && ./start.sh` |
 
@@ -344,7 +351,7 @@ curl -s -X PUT -H 'Content-Type: text/csv' --data-binary @$F "$URL" && curl -s -
 | Dataset/output URIs | `s3a://sparkpulse/...` | `gs://<bucket>/...` |
 | Job header | *spark-submit to spark://spark-master:7077* | *Dataproc job sparkpulse-&lt;id&gt; on sparkpulse-main* |
 | Engine states | PENDING → RUNNING → DONE/ERROR | Dataproc PENDING/SETUP_DONE → RUNNING → DONE/ERROR |
-| Spark UI | localhost:4040 / :8080 | Dataproc → cluster → *Web interfaces* (Component Gateway) |
+| Spark UI | live localhost:4040, finished jobs localhost:18080 (History Server), cluster :8080 | Dataproc → cluster → *Web interfaces* → *Spark History Server* (Component Gateway, enabled by `create_cluster.sh`). Set `SPARK_HISTORY_URL` to that URL to get per-job links |
 | History store | PostgreSQL | Firestore (`datasets`, `jobs` collections) |
 | Driver logs | `/srv/local_data/logs/<job>.log` in the app container | Dataproc job page / `driver_output_uri` |
 

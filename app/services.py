@@ -105,6 +105,8 @@ def build_runner(settings: Settings, root: Path) -> Runner:
             conf |= {"spark.driver.host": settings.spark_driver_host, "spark.driver.bindAddress": "0.0.0.0"}
         if settings.storage == "s3":
             conf |= s3a_conf(settings)
+        if settings.spark_event_log_dir:  # replayed by the Spark History Server after the job ends
+            conf |= {"spark.eventLog.enabled": "true", "spark.eventLog.dir": settings.spark_event_log_dir}
         conf |= settings.extra_spark_conf
         return SparkSubmitRunner(
             REPO_ROOT,

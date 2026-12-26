@@ -171,6 +171,36 @@ def test_build_services_oss_preset(s3_server, tmp_path):
     assert "secret" not in " ".join(cmd)
 
 
+def test_event_log_and_ui_links(tmp_path):
+    s = settings(
+        backend="local",
+        runner_backend="spark_submit",
+        local_data_dir=str(tmp_path),
+        spark_event_log_dir="file:///spark-events",
+        spark_history_url="http://localhost:18080",
+        spark_live_ui_url="http://localhost:4040",
+    )
+    props = build_runner(s, tmp_path).properties_file.read_text()
+    assert "spark.eventLog.enabled true" in props and "spark.eventLog.dir file:///spark-events" in props
+    no_log = build_runner(settings(runner_backend="spark_submit", local_data_dir=str(tmp_path / "b")), tmp_path / "b")
+    assert "eventLog" not in no_log.properties_file.read_text()
+    from tests.test_api import FakeRunner
+
+    client = TestClient(
+        create_app(
+            Services(
+                settings=s,
+                storage=__import__("app.storage", fromlist=["x"]).LocalStorage(tmp_path / "st"),
+                runner=FakeRunner(),
+                store=JsonFileStore(None),
+            )
+        )
+    )
+    cfg = client.get("/api/config").json()
+    assert cfg["spark_history_url"] == "http://localhost:18080" and cfg["spark_live_ui_url"] == "http://localhost:4040"
+    assert 'data-history-url="http://localhost:18080"' in client.get("/").text
+
+
 # ---------- SQL store ----------
 @pytest.mark.parametrize("url_kind", ["memory", "file"])
 def test_sql_store(tmp_path, url_kind):

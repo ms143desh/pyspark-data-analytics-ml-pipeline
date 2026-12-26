@@ -56,7 +56,7 @@ The Spark code (`spark_jobs/`), the UI and the API are the same in every mode. O
 ./start.sh                       # build + start everything, wait until healthy, print all URLs
 ./start.sh --demo                # ...and run a full pipeline job on the bundled taxi sample
 ./start.sh --no-build --workers 4   # restart / rescale without rebuilding
-APP_PORT=8010 ./start.sh         # other ports if 8000/8080/8333/8888/4040 are taken (checked before starting)
+APP_PORT=8010 ./start.sh         # other ports if 8000/8080/8333/8888/4040/18080 are taken (checked before starting)
 ./stop.sh                        # stop (data kept)   ·   ./stop.sh --purge  also deletes datasets/outputs/history
 ```
 
@@ -64,7 +64,8 @@ Equivalent make targets:
 
 ```bash
 make oss-up                      # builds one image; starts SeaweedFS, PostgreSQL, Spark master + 2 workers, app
-open http://localhost:8000       # app  ·  :8080 Spark master UI  ·  :8888/buckets/sparkpulse/ storage browser  ·  :8333 S3 API
+open http://localhost:8000       # app  ·  :8080 Spark master UI  ·  :18080 Spark History Server (finished jobs, executors)
+                                 #      ·  :4040 live job UI  ·  :8888/buckets/sparkpulse/ storage browser  ·  :8333 S3 API
 make oss-scale OSS_WORKERS=4     # scale Spark workers
 make benchmark-oss               # 1/2/4/8 standalone workers -> speedup/efficiency -> /benchmarks page
 make oss-down                    # stop (ARGS=-v also deletes the data volumes)
@@ -79,6 +80,9 @@ How it maps to the cloud design:
   - The app container runs `spark-submit` in client mode against `spark://spark-master:7077`.
   - Executors run on the `spark-worker` containers.
   - All containers share one image (Python 3.11 + Java 17 + PySpark 3.5.3), so driver and executor versions always match.
+- **Spark History Server** (`spark-history`, :18080) replays the event logs that every job writes to a shared
+  volume. You can inspect the jobs, stages, SQL plans and executors of finished jobs after the live UI (:4040) is gone.
+  Job pages link to it directly (`SPARK_EVENT_LOG_DIR`, `SPARK_HISTORY_URL`, `SPARK_LIVE_UI_URL`).
 - **PostgreSQL replaces Firestore.** Jobs and datasets are stored as JSON documents in one table.
 - **Credentials:** the defaults are dev values. Override `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env`.
   The Spark conf, including S3 keys, is passed through a `chmod 600` properties file, never on the command line or in job logs.

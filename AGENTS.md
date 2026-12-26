@@ -25,6 +25,8 @@ Source of truth for design: `PROJECT_PLAN.md`, `docs/ARCHITECTURE.md`.
   (start.sh checks ports 8000/8080/8333/8888/4040 first; override with APP_PORT/SPARK_UI_PORT/S3_PORT/S3_BROWSER_PORT/
   SPARK_APP_UI_PORT). :8333 is the S3 API (signed requests only -> AccessDenied in a browser is expected);
   :8888/buckets/sparkpulse/ is the SeaweedFS filer browser, bound to 127.0.0.1 because it has no auth.
+  :18080 Spark History Server (event logs in the shared `spark-events` volume; app writes them via SPARK_EVENT_LOG_DIR);
+  :4040 is only the live driver UI. summary.json/error.json record spark.application_id for history links.
   Make wrappers: `make oss-up`, `make oss-scale OSS_WORKERS=4`, `make benchmark-oss`, `make oss-down`
 - Docker Desktop here has 8 GB: keep 8 workers x executor memory small (benchmark default 512m).
 - Local benchmark pipeline check: `make benchmark-local` then `make analyze RUN=benchmark/results/raw/local`

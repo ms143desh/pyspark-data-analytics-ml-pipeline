@@ -77,6 +77,24 @@ services:
       replicas: ${SPARK_WORKERS:-2}
     restart: unless-stopped
 
+  spark-history:
+    # Spark History Server: UI for finished applications (jobs, stages, SQL, executors) replayed from event logs
+    <<: *spark-image
+    environment:
+      SPARK_DAEMON_MEMORY: ${SPARK_HISTORY_MEMORY:-512m}
+      SPARK_HISTORY_OPTS: >-
+        -Dspark.history.fs.logDirectory=file:///spark-events
+        -Dspark.history.fs.update.interval=5s
+        -Dspark.history.ui.port=18080
+        -Dspark.history.fs.cleaner.enabled=true
+        -Dspark.history.fs.cleaner.maxAge=30d
+    command: ["spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    volumes:
+      - spark-events:/spark-events
+    ports:
+      - "${SPARK_HISTORY_PORT:-18080}:18080"
+    restart: unless-stopped
+
   app:
     <<: *spark-image
     hostname: app
@@ -93,9 +111,13 @@ services:
       SPARK_CONF: ${SPARK_CONF:-spark.executor.cores=1}
       DATABASE_URL: postgresql://${POSTGRES_USER:-sparkpulse}:${POSTGRES_PASSWORD:-sparkpulse}@postgres:5432/${POSTGRES_DB:-sparkpulse}
       LOCAL_MAX_CONCURRENT_JOBS: ${MAX_CONCURRENT_JOBS:-1}
+      SPARK_EVENT_LOG_DIR: file:///spark-events
+      SPARK_HISTORY_URL: http://localhost:${SPARK_HISTORY_PORT:-18080}
+      SPARK_LIVE_UI_URL: http://localhost:${SPARK_APP_UI_PORT:-4040}
       APP_ACCESS_TOKEN: ${APP_ACCESS_TOKEN:-}
     volumes:
       - app-data:/srv/local_data   # spark-submit driver logs per job (+ generated job code zip)
+      - spark-events:/spark-events  # Spark event logs, read by spark-history
     ports:
       - "${APP_PORT:-8000}:8000"
       - "${SPARK_APP_UI_PORT:-4040}:4040"
@@ -112,3 +134,4 @@ volumes:
   seaweedfs-data:
   postgres-data:
   app-data:
+  spark-events:

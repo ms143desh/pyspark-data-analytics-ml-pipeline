@@ -44,6 +44,7 @@ def test_full_pipeline_taxi(spark, taxi_csv, tmp_path):
     assert list((out / "aggregation").glob("by_hour.csv"))
     saved = json.loads((out / "summary.json").read_text())
     assert saved["target"] == "fare_amount"
+    assert saved["spark"]["application_id"] == spark.sparkContext.applicationId
     assert saved["supervised"]["problem_type"] == "regression"
     assert saved["supervised"]["models"]["random_forest"]["r2"] > 0.5
     assert saved["profile"]["row_count"] == 3075
@@ -104,7 +105,7 @@ def test_invalid_dataset_writes_error(spark, tmp_path):
     with pytest.raises(Exception, match="at least 2 columns"):
         main(["--input", str(bad), "--output", str(out)], spark=spark)
     error = json.loads((out / "error.json").read_text())
-    assert error["status"] == "failed"
+    assert error["status"] == "failed" and error["application_id"]
     assert json.loads((out / "summary.json").read_text())["status"] == "failed"
 
 

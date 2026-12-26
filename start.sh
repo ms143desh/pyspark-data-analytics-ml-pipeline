@@ -10,7 +10,7 @@
 #   --logs       follow the app logs after startup (Ctrl+C stops following, not the app)
 #
 # Ports (override via environment or .env): APP_PORT=8000 SPARK_UI_PORT=8080 S3_PORT=8333 SPARK_APP_UI_PORT=4040
-#   S3_BROWSER_PORT=8888 (storage file browser, bound to localhost only)
+#   S3_BROWSER_PORT=8888 (storage file browser, bound to localhost only) SPARK_HISTORY_PORT=18080
 #   e.g.  APP_PORT=8010 ./start.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -68,6 +68,7 @@ SPARK_UI_PORT=$(env_value SPARK_UI_PORT 8080)
 S3_PORT=$(env_value S3_PORT 8333)
 SPARK_APP_UI_PORT=$(env_value SPARK_APP_UI_PORT 4040)
 S3_BROWSER_PORT=$(env_value S3_BROWSER_PORT 8888)
+SPARK_HISTORY_PORT=$(env_value SPARK_HISTORY_PORT 18080)
 # keep the current worker count on re-runs unless --workers / SPARK_WORKERS says otherwise
 RUNNING_WORKERS=$(docker ps -q --filter "label=com.docker.compose.project=${PROJECT}" \
   --filter "label=com.docker.compose.service=spark-worker" | wc -l | tr -d ' ')
@@ -75,7 +76,7 @@ RUNNING_WORKERS=$(docker ps -q --filter "label=com.docker.compose.project=${PROJ
 SPARK_WORKERS=${WORKERS_ARG:-$(env_value SPARK_WORKERS "$RUNNING_WORKERS")}
 [[ "$SPARK_WORKERS" =~ ^[1-9][0-9]*$ ]] || fail "--workers / SPARK_WORKERS must be a positive integer (got '$SPARK_WORKERS')"
 APP_ACCESS_TOKEN=$(env_value APP_ACCESS_TOKEN "")
-export APP_PORT SPARK_UI_PORT S3_PORT SPARK_APP_UI_PORT S3_BROWSER_PORT SPARK_WORKERS
+export APP_PORT SPARK_UI_PORT S3_PORT SPARK_APP_UI_PORT S3_BROWSER_PORT SPARK_HISTORY_PORT SPARK_WORKERS
 # Presigned URLs must point at the S3 port the browser can reach
 export S3_PUBLIC_ENDPOINT_URL="${S3_PUBLIC_ENDPOINT_URL:-http://localhost:${S3_PORT}}"
 
@@ -98,10 +99,10 @@ port_conflict() { # prints a description of whoever holds the port, unless it is
 PORT_HINT="  Either stop the other application (e.g. its ./stop.sh or 'docker stop <container>'),
   or run SparkPulse on other ports, for example:
       APP_PORT=8010 SPARK_UI_PORT=8090 ./start.sh
-  (or set APP_PORT / SPARK_UI_PORT / S3_PORT / SPARK_APP_UI_PORT / S3_BROWSER_PORT in .env)"
+  (or set APP_PORT / SPARK_UI_PORT / S3_PORT / SPARK_APP_UI_PORT / S3_BROWSER_PORT / SPARK_HISTORY_PORT in .env)"
 CONFLICTS=()
 for spec in "APP_PORT:${APP_PORT}" "SPARK_UI_PORT:${SPARK_UI_PORT}" "S3_PORT:${S3_PORT}" "SPARK_APP_UI_PORT:${SPARK_APP_UI_PORT}" \
-            "S3_BROWSER_PORT:${S3_BROWSER_PORT}"; do
+            "S3_BROWSER_PORT:${S3_BROWSER_PORT}" "SPARK_HISTORY_PORT:${SPARK_HISTORY_PORT}"; do
   var=${spec%%:*}; port=${spec#*:}
   if who=$(port_conflict "$port"); then
     CONFLICTS+=("  port ${port} (${var}) is used by ${who}")
@@ -183,7 +184,8 @@ cat <<MSG
   API health     : ${BASE_URL}/healthz
   API docs       : ${BASE_URL}/docs
   Spark master UI: http://localhost:${SPARK_UI_PORT}   (workers alive: ${ALIVE}/${SPARK_WORKERS})
-  Spark job UI   : http://localhost:${SPARK_APP_UI_PORT}   (only while a job runs)
+  Spark job UI   : http://localhost:${SPARK_APP_UI_PORT}   (live, only while a job runs)
+  Spark history  : http://localhost:${SPARK_HISTORY_PORT}  (finished jobs: jobs, stages, executors)
   Storage files  : http://localhost:${S3_BROWSER_PORT}/buckets/$(env_value BUCKET sparkpulse)/   (file browser, this machine only)
   S3 API         : ${S3_PUBLIC_ENDPOINT_URL}   (signed requests only, a plain browser visit shows AccessDenied)
   Scale workers  : ./start.sh --no-build --workers 4

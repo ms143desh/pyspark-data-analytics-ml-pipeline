@@ -42,6 +42,7 @@ td, th { white-space: nowrap; }
   --pico-color: #fff; --pico-background-color: var(--sp-accent); --pico-border-color: var(--sp-accent);
 }
 .chip[aria-busy="true"] { opacity: .7; }
+.spark-links { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: .75rem; font-size: .9rem; }
 .upload-row { grid-template-columns: 1fr auto; align-items: start; }
 .tasks-list li { margin-bottom: .25rem; }
 .timeline { display: flex; gap: 2rem; flex-wrap: wrap; margin-top: 1rem; font-size: .9rem; }
