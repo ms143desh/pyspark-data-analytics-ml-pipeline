@@ -14,10 +14,10 @@
     <header><strong>Summary table</strong> <small class="muted" id="bench-meta"></small></header>
     <div class="table-wrap"><table class="striped" id="bench-table"></table></div>
   </article>
-  <div class="grid three-col">
-    <article><header><strong>Average time (s)</strong></header><canvas id="chart-time"></canvas></article>
-    <article><header><strong>Speedup</strong></header><canvas id="chart-speedup"></canvas></article>
-    <article><header><strong>Efficiency</strong></header><canvas id="chart-eff"></canvas></article>
+  <div class="three-col bench-charts">
+    <article><header><strong>Average time (s)</strong></header><div class="chart-box bench-chart"><canvas id="chart-time"></canvas></div></article>
+    <article><header><strong>Speedup</strong></header><div class="chart-box bench-chart"><canvas id="chart-speedup"></canvas></div></article>
+    <article><header><strong>Efficiency</strong></header><div class="chart-box bench-chart"><canvas id="chart-eff"></canvas></div></article>
   </div>
 </div>
 {% endblock %}
