@@ -1,17 +1,68 @@
+# ---- Secrets & credentials (never commit) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*-key.json
+*_key.json
+*credentials*.json
+service-account*.json
+client_secret*.json
+application_default_credentials.json
+.gcloud/
+.aws/
+.netrc
+.pgpass
+docker-compose.override.yml
+
+# ---- Python ----
 .venv/
+venv/
+env/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
 .pytest_cache/
 .ruff_cache/
-.env
-dist/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# ---- Spark / app runtime data ----
 local_data/
 spark-warehouse/
+spark-events/
 metastore_db/
 derby.log
 *.crc
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# ---- Build artifacts ----
+dist/
+
+# ---- Large / generated data ----
+data/bench/
+benchmark/results/raw/
+
+# ---- OS / editors ----
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/
-benchmark/results/raw/
-data/bench/
+*.swp
+*~

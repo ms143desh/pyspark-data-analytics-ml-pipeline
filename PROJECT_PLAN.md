@@ -348,7 +348,7 @@ The runtime service account needs `roles/iam.serviceAccountTokenCreator` **on it
 
 ### Phase 0: Local setup (30 min)
 ```bash
-cd /Users/deshaggarwal/work/my-code-work/pyspark-data-analytics-ml-pipeline
+cd pyspark-data-analytics-ml-pipeline
 git init && git branch -M main
 brew install uv openjdk@17           # Python 3.11 + Java for local Spark
 uv python install 3.11

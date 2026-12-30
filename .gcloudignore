@@ -11,3 +11,11 @@ scripts
 **/__pycache__
 .env
 *.md
+.env.*
+!.env.example
+*.pem
+*.key
+*-key.json
+*credentials*.json
+service-account*.json
+.DS_Store
